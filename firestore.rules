@@ -1,0 +1,361 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // REUSABLE HARDENED PRIMITIVES
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && isOptionalString(data, 'photoUrl', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['ownerUid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'email', 'phone', 'dob', 'gender', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && isOptionalString(data, 'phone', 32)
+        && isOptionalString(data, 'dob', 32)
+        && (!('gender' in data) || data.gender in ['Female', 'Male', 'Other'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceToken(data) {
+      return data.keys().hasAll(['ownerUid', 'token', 'platform', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'token', 'platform', 'userAgent', 'email', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.token is string
+        && data.token.size() >= 20
+        && data.token.size() <= 512
+        && data.platform is string
+        && data.platform.size() >= 1
+        && data.platform.size() <= 64
+        && isOptionalString(data, 'userAgent', 400)
+        && isOptionalString(data, 'email', 254)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCircleMember(data) {
+      return data.keys().hasAll(['ownerUid', 'name', 'role', 'consentGiven', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'name', 'role', 'phone', 'email', 'memberUid', 'optedIntoEmergency', 'consentGiven', 'preferredChannel', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.role is string
+        && data.role.size() >= 1
+        && data.role.size() <= 80
+        && isOptionalString(data, 'phone', 32)
+        && isOptionalString(data, 'email', 254)
+        && isOptionalString(data, 'memberUid', 128)
+        && isOptionalBool(data, 'optedIntoEmergency')
+        && data.consentGiven is bool
+        && (!('preferredChannel' in data) || data.preferredChannel in ['fcm', 'sms', 'email', 'call'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckInStatus(data) {
+      return data.keys().hasAll(['ownerUid', 'thresholdDays', 'lastCheckInTimestamp', 'isSimulation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'thresholdDays', 'lastCheckInTimestamp', 'isSimulation', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.thresholdDays in [2, 3, 7]
+        && data.lastCheckInTimestamp is string
+        && data.lastCheckInTimestamp.size() >= 10
+        && data.lastCheckInTimestamp.size() <= 64
+        && data.isSimulation is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationItem(data) {
+      return data.keys().hasAll(['ownerUid', 'category', 'title', 'message', 'read', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'category', 'title', 'message', 'read', 'actionScreen', 'incidentId', 'senderName', 'mapsUrl', 'isTest', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.category in ['emergency_sos', 'checkin_reminder', 'missed_checkin', 'general']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 2000
+        && data.read is bool
+        && isOptionalString(data, 'actionScreen', 40)
+        && isOptionalString(data, 'incidentId', 128)
+        && isOptionalString(data, 'senderName', 120)
+        && isOptionalString(data, 'mapsUrl', 500)
+        && isOptionalBool(data, 'isTest')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidSosIncident(data) {
+      return data.keys().hasAll(['ownerUid', 'userName', 'status', 'latitude', 'longitude', 'mapsUrl', 'alertMessage', 'authorizedUids', 'authorizedEmails', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'userName', 'status', 'latitude', 'longitude', 'accuracy', 'mapsUrl', 'alertMessage', 'authorizedUids', 'authorizedEmails', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.userName is string
+        && data.userName.size() >= 1
+        && data.userName.size() <= 120
+        && data.status in ['active', 'cancelled', 'resolved']
+        && data.latitude is number
+        && data.longitude is number
+        && (!('accuracy' in data) || data.accuracy is number)
+        && data.mapsUrl is string
+        && data.mapsUrl.size() >= 1
+        && data.mapsUrl.size() <= 500
+        && data.alertMessage is string
+        && data.alertMessage.size() >= 1
+        && data.alertMessage.size() <= 2000
+        && isBoundedStringList(data.authorizedUids, 20)
+        && isBoundedStringList(data.authorizedEmails, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAuthorizedIncidentReader(data) {
+      return isEmailVerified() && (
+        data.ownerUid == request.auth.uid
+        || request.auth.uid in data.authorizedUids
+        || (request.auth.token.email is string && request.auth.token.email.lower() in data.authorizedEmails)
+      );
+    }
+
+    // =========================================================================
+    // COLLECTION MATCH BLOCKS (100% Blueprint Coverage)
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && isEmailVerified();
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserPublicProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+
+      // Owner-isolated PII Profile
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidUserPrivateProfile(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidUserPrivateProfile(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'dob', 'gender', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+      }
+
+      // Registered FCM Web Push Device Tokens
+      match /deviceTokens/{tokenId} {
+        allow get: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow create: if isValidId(userId)
+          && isValidId(tokenId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidDeviceToken(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(tokenId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidDeviceToken(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'userAgent', 'email', 'active', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+      }
+
+      // Safety Circle Contacts
+      match /circleMembers/{memberId} {
+        allow get: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow create: if isValidId(userId)
+          && isValidId(memberId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidCircleMember(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(memberId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidCircleMember(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'phone', 'email', 'memberUid', 'optedIntoEmergency', 'consentGiven', 'preferredChannel', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+      }
+
+      // Daily Safety Check-In Status
+      match /checkInStatus/{statusId} {
+        allow get: if isValidId(userId) && isValidId(statusId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow create: if isValidId(userId)
+          && isValidId(statusId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidCheckInStatus(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(statusId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidCheckInStatus(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['thresholdDays', 'lastCheckInTimestamp', 'isSimulation', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Categorized Notification History
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow create: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidNotificationItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isEmailVerified()
+          && isValidNotificationItem(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+      }
+    }
+
+    // Emergency SOS Incidents (Accessible ONLY to Owner and Authorized Safety Circle Members)
+    match /sosIncidents/{incidentId} {
+      allow get: if isValidId(incidentId) && resource != null && isAuthorizedIncidentReader(existing());
+      allow list: if isAuthorizedIncidentReader(existing());
+      allow create: if isValidId(incidentId)
+        && isSignedIn()
+        && isEmailVerified()
+        && isValidSosIncident(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(incidentId)
+        && isSignedIn()
+        && isEmailVerified()
+        && isValidSosIncident(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'active'
+        && (
+          (incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['latitude', 'longitude', 'accuracy', 'mapsUrl', 'updatedAt']))
+          ||
+          (incoming().status in ['cancelled', 'resolved']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+  }
+}

@@ -70,8 +70,8 @@ export class NotificationManager {
       isSimulation
     };
 
-    // 1. PRIMARY CHANNEL: FCM (Only if contact has app installed and token)
-    if (contact.hasAppInstalled && contact.fcmToken && contact.optedIntoEmergency !== false) {
+    // 1. PRIMARY CHANNEL: FCM (Resolves registered devices by email, memberUid, or explicit token on backend)
+    if ((contact.email || contact.memberUid || (contact.hasAppInstalled && contact.fcmToken)) && contact.optedIntoEmergency !== false) {
       const fcmPayload: FCMPayload = {
         title: '🚨 ENDLIF Emergency Safety Alert',
         body: `No safety check-in from ${userName} for ${thresholdDays} days. Please verify immediately.`,

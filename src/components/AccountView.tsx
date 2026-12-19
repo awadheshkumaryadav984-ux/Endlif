@@ -36,7 +36,11 @@ import {
   SIMULATED_INTRUDER_AVATARS 
 } from '../utils/security';
 
+import { useFirebaseAuth } from '../contexts/FirebaseContext';
+import { Bell, LogIn, LogOut } from 'lucide-react';
+
 export default function AccountView({ setScreen }: { setScreen?: (screen: any) => void } = {}) {
+  const { user, signInWithGoogle, signOutUser, isSigningIn, authError } = useFirebaseAuth();
   // Database state
   const [name, setName] = useState('Adele Vance');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
@@ -340,6 +344,54 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
         <p className="text-xs text-slate-500 font-semibold uppercase mt-1.5 tracking-wider">
           Secure configuration panel
         </p>
+      </div>
+
+      {/* Firebase Account & FCM Push Integration Card */}
+      <div className="mb-4 bg-slate-900 text-white rounded-[24px] p-5 border border-slate-800 shadow-md space-y-3 text-left">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[9px] font-mono uppercase tracking-widest text-indigo-300 block">
+              Firebase Account &amp; Cloud Sync
+            </span>
+            <p className="text-xs font-black truncate mt-0.5">
+              {user ? user.email || user.displayName : 'Not signed in'}
+            </p>
+          </div>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => signOutUser()}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={() => signInWithGoogle()}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+            </button>
+          )}
+        </div>
+        {authError && <p className="text-[10px] font-mono text-rose-300">{authError}</p>}
+        <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-[10px] text-slate-300">
+            Manage Web Push permissions, registered devices &amp; FCM tests
+          </span>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('endlif_open_notifications'))}
+            className="px-3 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-[10px] font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Bell className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Push &amp; Devices</span>
+          </button>
+        </div>
       </div>
 
       <div className="space-y-4">

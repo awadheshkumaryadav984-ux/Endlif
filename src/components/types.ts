@@ -7,6 +7,7 @@ export interface Contact {
   online: boolean;
   phone?: string;
   email?: string;
+  memberUid?: string;
   fcmToken?: string;
   hasAppInstalled?: boolean;
   optedIntoEmergency?: boolean;
@@ -51,6 +52,89 @@ export interface EmergencySafetyAlert {
   status: 'active' | 'resolved' | 'acknowledged';
   isSimulation: boolean;
   recipients: RecipientDeliveryRecord[];
+}
+
+export type SosNotificationDeliveryStatus = 'pending' | 'sent' | 'delivered' | 'failed';
+
+export interface SosContactNotification {
+  contactId: string;
+  contactName: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  role?: string;
+  channels: {
+    fcm?: { status: SosNotificationDeliveryStatus; detail?: string; timestamp?: string; messageId?: string; deliveredDevices?: number };
+    sms?: { status: SosNotificationDeliveryStatus; detail?: string; timestamp?: string };
+    email?: { status: SosNotificationDeliveryStatus; detail?: string; timestamp?: string };
+  };
+  overallStatus: SosNotificationDeliveryStatus;
+  lastAttempt?: string;
+  error?: string;
+}
+
+export type NotificationCategory =
+  | 'emergency_sos'
+  | 'checkin_reminder'
+  | 'missed_checkin'
+  | 'general';
+
+export interface EndlifNotificationItem {
+  id: string;
+  userId: string;
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  createdAt: string;
+  read: boolean;
+  actionScreen?: Screen;
+  incidentId?: string;
+  senderName?: string;
+  mapsUrl?: string;
+  isTest?: boolean;
+}
+
+export interface RegisteredDeviceToken {
+  id: string;
+  token: string;
+  maskedToken: string;
+  userId: string;
+  userEmail?: string;
+  platform: string;
+  userAgent: string;
+  createdAt: string;
+  updatedAt: string;
+  isCurrentDevice?: boolean;
+}
+
+export interface SosIncident {
+  id: string; // e.g. "INC-2026-X8B9"
+  userId: string;
+  userName: string;
+  status: 'active' | 'cancelled' | 'resolved';
+  activatedAt: string;
+  cancelledAt?: string;
+  initialLocation: {
+    latitude: number;
+    longitude: number;
+    accuracy?: number;
+    mapsUrl: string;
+    timestamp: string;
+  };
+  currentLocation?: {
+    latitude: number;
+    longitude: number;
+    accuracy?: number;
+    mapsUrl: string;
+    timestamp: string;
+  };
+  locationHistory: Array<{
+    latitude: number;
+    longitude: number;
+    accuracy?: number;
+    timestamp: string;
+  }>;
+  notifications: SosContactNotification[];
+  alertMessage: string;
 }
 
 export interface AuditLogEntry {

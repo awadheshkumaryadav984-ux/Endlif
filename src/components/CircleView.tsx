@@ -162,6 +162,7 @@ export default function CircleView({
 
     setPhoneError(null);
 
+    const cleanEmail = newContactEmail.trim().toLowerCase() || undefined;
     const newContact: Contact = {
       id: `guardian_${Date.now()}`,
       name: newContactName.trim(),
@@ -170,8 +171,10 @@ export default function CircleView({
       avatar: `https://lh3.googleusercontent.com/aida-public/AB6AXuAj9awLdHeoyRWhpmJ_G_9iEymBJIcMPqIXy66-tiksDTcwVcy8p_M6uySonXEmqlwnhOlRTGXLqHC9rHiRojZT-ojhHZZGwJbBaeaQob1KWy_sutgEsQm7A-PrfVYVT3DsZwL-ZvLXA5PJasMpUFsqhEHbmNBXbOewH8R4xh-i5KNIokS9OamLNXAydPYfn3YQBTJ64afZO2pIxoP1b3DVOm7NSqq6PS_K6-Yr4dU_oWHNeQDGWmSxp1Bn9WetsBAq36NnTqTj6OU`,
       online: true,
       phone: formattedPhone,
-      email: newContactEmail.trim() || undefined,
-      fcmToken: `fcm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
+      email: cleanEmail,
+      hasAppInstalled: Boolean(cleanEmail),
+      optedIntoEmergency: true,
+      consentGiven: true,
     };
 
     SafetyCircleManager.addContact(newContact);
@@ -226,22 +229,26 @@ export default function CircleView({
 
   const handleSendFCM = async () => {
     if (!activeMsgContact) return;
-    setChannelActionStatus(prev => ({ ...prev, fcm: 'Sending FCM push notification...' }));
+    setChannelActionStatus(prev => ({ ...prev, fcm: 'Sending FCM HTTP v1 push notification...' }));
     const result = await FCMService.sendNotification({
-      token: activeMsgContact.fcmToken || 'token-sim',
+      token: activeMsgContact.fcmToken,
+      contactEmail: editableEmail.trim() || activeMsgContact.email,
+      memberUid: activeMsgContact.memberUid,
       title: '🚨 ENDLIF Emergency Safety Alert',
       body: presetAlertTemplate,
       data: {
         type: 'DAILY_CHECKIN_EXPIRED',
+        category: 'emergency_sos',
+        actionScreen: 'sos',
         contactId: activeMsgContact.id,
-        userName: profileName
-      }
+        senderName: profileName,
+      },
     });
 
     if (result.success) {
       setChannelActionStatus(prev => ({
         ...prev,
-        fcm: result.isSimulation ? 'Sent (Development Push Simulation)' : 'Delivered to ENDLIF App'
+        fcm: result.detail || 'Delivered to registered ENDLIF device(s) via FCM HTTP v1',
       }));
       triggerNotification(`FCM push dispatched to ${activeMsgContact.name}`);
     } else {
@@ -1008,7 +1015,7 @@ export default function CircleView({
 
                 <div>
                   <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    Email Address (Optional for Email Fallback)
+                    Guardian Account Email (For ENDLIF Push &amp; Fallback)
                   </label>
                   <input 
                     type="email" 

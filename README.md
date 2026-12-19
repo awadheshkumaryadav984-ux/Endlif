@@ -81,6 +81,16 @@ GOOGLE_MAPS_PLATFORM_KEY="your-google-maps-api-key-here"
 
 # App URL (default: http://localhost:3000)
 APP_URL="http://localhost:3000"
+
+# --- Firebase Cloud Messaging (FCM HTTP v1 Web Push) ---
+VITE_FIREBASE_VAPID_KEY=""
+FIREBASE_VAPID_KEY=""
+FIREBASE_SERVICE_ACCOUNT_KEY=""
+GOOGLE_APPLICATION_CREDENTIALS=""
+
+# Optional Generic SMS Gateway Fallback:
+SMS_GATEWAY_URL=""
+SMS_GATEWAY_API_KEY=""
 ```
 
 ### 4. Run Development Server

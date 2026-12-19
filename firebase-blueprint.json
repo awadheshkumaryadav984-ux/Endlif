@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "User Public Profile",
+      "description": "Minimal non-PII user display identity stored at /users/{userId}",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "User Private Profile",
+      "description": "Owner-isolated PII profile stored at /users/{userId}/private/{docId}",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "dob": { "type": "string", "maxLength": 32 },
+        "gender": { "type": "string", "enum": ["Female", "Male", "Other"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "email", "createdAt", "updatedAt"]
+    },
+    "DeviceTokenRecord": {
+      "title": "Device FCM Token Record",
+      "description": "Registered FCM Web Push device token owned by a user",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "token": { "type": "string", "minLength": 20, "maxLength": 512 },
+        "platform": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "userAgent": { "type": "string", "maxLength": 400 },
+        "email": { "type": "string", "maxLength": 254 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "token", "platform", "active", "createdAt", "updatedAt"]
+    },
+    "CircleMemberRecord": {
+      "title": "Safety Circle Member",
+      "description": "Trusted Safety Circle guardian authorized for emergency alerts",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 254 },
+        "memberUid": { "type": "string", "maxLength": 128 },
+        "optedIntoEmergency": { "type": "boolean" },
+        "consentGiven": { "type": "boolean" },
+        "preferredChannel": { "type": "string", "enum": ["fcm", "sms", "email", "call"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "role", "consentGiven", "createdAt", "updatedAt"]
+    },
+    "CheckInStatusRecord": {
+      "title": "Daily Safety Check-In Status",
+      "description": "User check-in schedule, threshold, and last safe timestamp",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thresholdDays": { "type": "number" },
+        "lastCheckInTimestamp": { "type": "string", "maxLength": 64 },
+        "isSimulation": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "thresholdDays", "lastCheckInTimestamp", "isSimulation", "createdAt", "updatedAt"]
+    },
+    "NotificationHistoryItem": {
+      "title": "Notification History Item",
+      "description": "User notification record across emergency SOS, check-in reminders, missed check-ins, and general categories",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["emergency_sos", "checkin_reminder", "missed_checkin", "general"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "read": { "type": "boolean" },
+        "actionScreen": { "type": "string", "maxLength": 40 },
+        "incidentId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "mapsUrl": { "type": "string", "maxLength": 500 },
+        "isTest": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "category", "title", "message", "read", "createdAt", "updatedAt"]
+    },
+    "SosIncidentRecord": {
+      "title": "Emergency SOS Incident",
+      "description": "Emergency SOS event accessible only to owner and authorized Circle members",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "cancelled", "resolved"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "mapsUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "alertMessage": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "authorizedUids": { "type": "array" },
+        "authorizedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "userName", "status", "latitude", "longitude", "mapsUrl", "alertMessage", "authorizedUids", "authorizedEmails", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public-safe user profile display identity"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-isolated PII profile data"
+    },
+    "/users/{userId}/deviceTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/DeviceTokenRecord" },
+      "description": "FCM Web Push device tokens registered by user"
+    },
+    "/users/{userId}/circleMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/CircleMemberRecord" },
+      "description": "Safety Circle contacts authorized for user alerts"
+    },
+    "/users/{userId}/checkInStatus/{statusId}": {
+      "schema": { "$ref": "#/entities/CheckInStatusRecord" },
+      "description": "User daily safety check-in state and deadline threshold"
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationHistoryItem" },
+      "description": "Categorized notification history with read/unread state"
+    },
+    "/sosIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/SosIncidentRecord" },
+      "description": "Active and historical SOS incidents scoped to owner and authorized Circle members"
+    }
+  }
+}

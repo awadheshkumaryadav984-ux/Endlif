@@ -1,15 +1,18 @@
 /**
  * ENDLIF EmergencyAlertManager
  * Creates, evaluates, dispatches, and tracks Emergency Safety Alerts.
- * Syncs multi-channel outcomes with the backend scheduled evaluation daemon.
+ * Syncs multi-channel outcomes with the backend scheduled evaluation daemon
+ * and records missed check-in alerts in NotificationHistoryService.
  */
 
+import { auth } from '../firebase';
 import { EmergencySafetyAlert, RecipientDeliveryRecord, Contact } from '../types';
 import { DailyCheckInManager } from './DailyCheckInManager';
 import { SafetyCircleManager } from './SafetyCircleManager';
 import { LocationService } from './LocationService';
 import { NotificationManager } from './NotificationManager';
 import { AlertAuditLogger } from './AlertAuditLogger';
+import { NotificationHistoryService } from './NotificationHistoryService';
 import { SecureStorage } from '../utils/security';
 
 const ACTIVE_ALERT_KEY = 'endlif_current_emergency_alert';
@@ -83,7 +86,7 @@ class EmergencyAlertManagerClass {
     try {
       const contacts = options?.customContacts || SafetyCircleManager.getContacts();
       const eligibleGuardians = SafetyCircleManager.getEligibleEmergencyRecipients(contacts);
-      const userName = options?.profileName || 'Adele Vance';
+      const userName = options?.profileName || auth.currentUser?.displayName || 'Adele Vance';
 
       // 1. Resolve Location
       const locationSnapshot = await LocationService.updateCurrentLocation();
@@ -92,37 +95,36 @@ class EmergencyAlertManagerClass {
         day: 'numeric',
         year: 'numeric',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
       });
 
-      // 2. Generate canonical alert message according to Section 8 requirement
+      // 2. Generate canonical alert message
       const { message, isLocationAvailable } = LocationService.generateSafetyAlertMessage({
         userName,
         thresholdDays: checkInState.thresholdDays,
         lastCheckInFormatted,
-        locationSnapshot
+        locationSnapshot,
       });
 
       const alertId = `alert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const alertCreationTime = new Date().toISOString();
 
-      // Initialize recipient records as "Alert Created"
-      const initialRecipients: RecipientDeliveryRecord[] = eligibleGuardians.map(c => ({
+      const initialRecipients: RecipientDeliveryRecord[] = eligibleGuardians.map((c) => ({
         contactId: c.id,
         contactName: c.name,
         contactPhone: c.phone,
         contactEmail: c.email,
-        hasAppInstalled: Boolean(c.hasAppInstalled && c.fcmToken),
-        channel: c.hasAppInstalled ? 'fcm' : (c.phone ? 'sms' : 'email'),
+        hasAppInstalled: Boolean((c.fcmToken && !c.fcmToken.startsWith('fcm_')) || c.email || c.memberUid),
+        channel: c.email || c.memberUid || c.hasAppInstalled ? 'fcm' : c.phone ? 'sms' : 'email',
         status: 'Alert Created',
         timestamp: alertCreationTime,
-        detail: 'Emergency alert record created. Preparing automated dispatch queue.',
-        isSimulation: checkInState.isSimulation
+        detail: 'Emergency alert record created. Preparing automated FCM dispatch queue.',
+        isSimulation: checkInState.isSimulation,
       }));
 
       const newAlert: EmergencySafetyAlert = {
         id: alertId,
-        userId: 'user_main',
+        userId: auth.currentUser?.uid || 'local_default',
         userName,
         thresholdDays: checkInState.thresholdDays,
         missedDays: checkInState.missedDays,
@@ -133,7 +135,7 @@ class EmergencyAlertManagerClass {
         message,
         status: 'active',
         isSimulation: checkInState.isSimulation,
-        recipients: initialRecipients
+        recipients: initialRecipients,
       };
 
       this.currentAlert = newAlert;
@@ -146,9 +148,19 @@ class EmergencyAlertManagerClass {
         actor: 'EmergencyAlertManager',
         channel: 'system',
         status: checkInState.isSimulation ? 'DEVELOPMENT SIMULATION' : 'Alert Created',
-        detail: `Safety Alert initialized for ${userName} (${checkInState.missedDays} days missed). Queueing ${eligibleGuardians.length} guardians.`,
-        isSimulation: checkInState.isSimulation
+        detail: `Missed Check-in Alert initialized for ${userName} (${checkInState.missedDays} days missed). Queueing ${eligibleGuardians.length} guardians.`,
+        isSimulation: checkInState.isSimulation,
       });
+
+      NotificationHistoryService.addNotification({
+        id: `notif_missed_${alertId}`,
+        category: 'missed_checkin',
+        title: `⚠️ Missed Check-in Escalation (${checkInState.missedDays}d)`,
+        message: `No safety check-in for ${checkInState.missedDays} days (threshold: ${checkInState.thresholdDays}d). Notifying ${eligibleGuardians.length} Circle member(s).`,
+        actionScreen: 'home',
+        senderName: userName,
+        isTest: checkInState.isSimulation,
+      }).catch(() => {});
 
       // 3. Dispatch across Primary (FCM) and Fallbacks (SMS/Email)
       const updatedRecipients: RecipientDeliveryRecord[] = [];
@@ -163,7 +175,7 @@ class EmergencyAlertManagerClass {
           lastCheckInFormatted,
           locationText: newAlert.location,
           messageText: message,
-          isSimulation: checkInState.isSimulation
+          isSimulation: checkInState.isSimulation,
         });
         updatedRecipients.push(deliveryOutcome);
       }
@@ -173,7 +185,6 @@ class EmergencyAlertManagerClass {
       this.persistActiveAlert();
       this.notifyAlertUpdate();
 
-      // Sync alert dispatch with backend
       await this.syncAlertWithBackend(newAlert);
 
       return { alert: newAlert, triggered: true };
@@ -202,10 +213,15 @@ class EmergencyAlertManagerClass {
 
   private async syncAlertWithBackend(alert: EmergencySafetyAlert) {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => null);
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
       await fetch('/api/alerts/sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(alert)
+        headers,
+        body: JSON.stringify(alert),
       });
     } catch {
       // Offline tolerance

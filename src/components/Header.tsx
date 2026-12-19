@@ -1,4 +1,4 @@
-import { Shield } from 'lucide-react';
+import { Shield, Bell } from 'lucide-react';
 import ThreeDAvatar, { AvatarConfig } from './ThreeDAvatar';
 
 interface HeaderProps {
@@ -6,6 +6,8 @@ interface HeaderProps {
   onBack?: () => void;
   showBack?: boolean;
   onProfileClick?: () => void;
+  onNotificationsClick?: () => void;
+  unreadNotificationsCount?: number;
   profileName?: string;
   profileGender?: string;
   avatar?: AvatarConfig;
@@ -17,8 +19,9 @@ export default function Header({
   onBack, 
   showBack = false, 
   onProfileClick,
+  onNotificationsClick,
+  unreadNotificationsCount = 0,
   profileName = 'Adele Vance',
-  profileGender = 'Female',
   avatar,
   isDark = false
 }: HeaderProps) {
@@ -52,26 +55,48 @@ export default function Header({
           <h1 className={`font-bold text-xs uppercase tracking-wider ${isDark ? 'text-white' : 'text-slate-800'}`}>{title}</h1>
         )}
 
-        <button 
-          onClick={onProfileClick}
-          className="flex items-center gap-1.5 focus:outline-none select-none group"
-          title="Personal Account Profile"
-        >
-          <span className={`text-[10px] sm:text-xs font-bold transition-colors ${isDark ? 'text-slate-300 group-hover:text-indigo-400' : 'text-slate-500 group-hover:text-indigo-600'}`}>
-            {profileName}
-          </span>
-          {avatar ? (
-            <div className="w-9 h-9 flex items-center justify-center rounded-full overflow-hidden border border-indigo-500/30 transition-transform group-hover:scale-105 active:scale-95 bg-slate-900/60">
-              <ThreeDAvatar config={avatar} size="sm" interactive={false} />
-            </div>
-          ) : (
-            <div 
-              className={`w-9 h-9 rounded-full border-2 flex items-center justify-center text-[10px] font-black cursor-pointer transition-all hover:scale-105 active:scale-95 uppercase tracking-tighter ${isDark ? 'border-indigo-500/50 hover:border-indigo-400 bg-indigo-950 text-white' : 'border-indigo-100 hover:border-indigo-500 bg-indigo-600 text-white'}`}
+        <div className="flex items-center gap-2.5">
+          {onNotificationsClick && (
+            <button
+              type="button"
+              onClick={onNotificationsClick}
+              className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 border ${
+                isDark
+                  ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  : 'bg-slate-100 border-slate-200/80 text-slate-700 hover:bg-slate-200'
+              }`}
+              title="Notifications & Push Settings"
             >
-              {getInitials(profileName)}
-            </div>
+              <Bell className="w-4 h-4" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
+              )}
+            </button>
           )}
-        </button>
+
+          <button 
+            onClick={onProfileClick}
+            className="flex items-center gap-1.5 focus:outline-none select-none group cursor-pointer"
+            title="Personal Account Profile"
+          >
+            <span className={`text-[10px] sm:text-xs font-bold transition-colors ${isDark ? 'text-slate-300 group-hover:text-indigo-400' : 'text-slate-500 group-hover:text-indigo-600'}`}>
+              {profileName}
+            </span>
+            {avatar ? (
+              <div className="w-9 h-9 flex items-center justify-center rounded-full overflow-hidden border border-indigo-500/30 transition-transform group-hover:scale-105 active:scale-95 bg-slate-900/60">
+                <ThreeDAvatar config={avatar} size="sm" interactive={false} />
+              </div>
+            ) : (
+              <div 
+                className={`w-9 h-9 rounded-full border-2 flex items-center justify-center text-[10px] font-black cursor-pointer transition-all hover:scale-105 active:scale-95 uppercase tracking-tighter ${isDark ? 'border-indigo-500/50 hover:border-indigo-400 bg-indigo-950 text-white' : 'border-indigo-100 hover:border-indigo-500 bg-indigo-600 text-white'}`}
+              >
+                {getInitials(profileName)}
+              </div>
+            )}
+          </button>
+        </div>
       </div>
     </header>
   );

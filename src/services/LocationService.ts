@@ -76,6 +76,59 @@ class LocationServiceClass {
   }
 
   /**
+   * Starts continuous location updates using Geolocation watchPosition.
+   * Invokes callback with newly resolved GPS snapshot whenever position shifts.
+   */
+  startLiveTracking(onUpdate: (snapshot: LocationSnapshot) => void): number | null {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      return null;
+    }
+
+    try {
+      const watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude, accuracy } = position.coords;
+          const mapsUrl = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+
+          const snapshot: LocationSnapshot = {
+            lat: latitude,
+            lng: longitude,
+            accuracyMeters: Math.round(accuracy || 0),
+            timestamp: new Date().toISOString(),
+            addressLabel: `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}° (±${Math.round(accuracy || 10)}m)`,
+            mapsUrl
+          };
+
+          this.lastSnapshot = snapshot;
+          SecureStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(snapshot));
+          onUpdate(snapshot);
+        },
+        (err) => {
+          console.warn('[LocationService] Watch position error:', err.message);
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 5000,
+          timeout: 10000
+        }
+      );
+      return watchId;
+    } catch (e) {
+      console.warn('[LocationService] Failed to establish watchPosition:', e);
+      return null;
+    }
+  }
+
+  /**
+   * Stops continuous location updates.
+   */
+  stopLiveTracking(watchId: number | null): void {
+    if (watchId !== null && typeof window !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchId);
+    }
+  }
+
+  /**
    * Retrieves the last known location snapshot if recorded within a valid timeframe.
    */
   getLastKnownLocation(): LocationSnapshot | null {

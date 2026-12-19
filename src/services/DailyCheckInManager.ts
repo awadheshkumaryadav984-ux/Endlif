@@ -1,11 +1,14 @@
 /**
  * ENDLIF DailyCheckInManager
  * Manages daily safety verification timestamps, warning thresholds (2, 3, 7 days),
- * safe development simulation mode, and backend state synchronization.
+ * safe development simulation mode, Firestore sync, and backend daemon state sync.
  */
 
+import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { SecureStorage } from '../utils/security';
 import { AlertAuditLogger } from './AlertAuditLogger';
+import { NotificationHistoryService } from './NotificationHistoryService';
 
 export type CheckInThreshold = 2 | 3 | 7;
 
@@ -25,7 +28,8 @@ const STORAGE_KEYS = {
   LAST_DATE_STR: 'endlif_last_safe_confirm_date',
   THRESHOLD: 'endlif_checkin_threshold',
   SIMULATION_ACTIVE: 'endlif_simulation_mode_active',
-  SIMULATION_DAYS: 'endlif_simulation_days_missed'
+  SIMULATION_DAYS: 'endlif_simulation_days_missed',
+  LAST_REMINDER_DATE: 'endlif_last_checkin_reminder_date',
 };
 
 class DailyCheckInManagerClass {
@@ -91,15 +95,30 @@ class DailyCheckInManagerClass {
       isThresholdExceeded,
       isSimulation: this.isSimulationActive,
       simulatedMissedDays: this.isSimulationActive ? this.simulatedDaysMissed : undefined,
-      lastSyncTimestamp: new Date().toISOString()
+      lastSyncTimestamp: new Date().toISOString(),
     };
   }
 
   /**
-   * Checks current threshold status and returns calculated state.
+   * Checks current threshold status and records daily check-in reminder if unconfirmed.
    */
   checkThreshold(): CheckInState {
-    return this.getState();
+    const state = this.getState();
+    const todayStr = new Date().toDateString();
+    const lastReminderDate = localStorage.getItem(STORAGE_KEYS.LAST_REMINDER_DATE);
+
+    if (!state.isSafeConfirmedToday && !state.isThresholdExceeded && lastReminderDate !== todayStr) {
+      localStorage.setItem(STORAGE_KEYS.LAST_REMINDER_DATE, todayStr);
+      NotificationHistoryService.addNotification({
+        id: `reminder_${new Date().toISOString().slice(0, 10)}`,
+        category: 'checkin_reminder',
+        title: '⏰ Daily Safety Check-in Reminder',
+        message: `Verify your daily ENDLIF safety check-in. Escalation threshold is set to ${state.thresholdDays} days.`,
+        actionScreen: 'home',
+      }).catch(() => {});
+    }
+
+    return state;
   }
 
   /**
@@ -123,8 +142,16 @@ class DailyCheckInManagerClass {
       channel: 'system',
       status: 'Verified',
       detail: `Daily safety check-in verified at ${now.toLocaleTimeString()}. Warning threshold reset.`,
-      isSimulation: false
+      isSimulation: false,
     });
+
+    NotificationHistoryService.addNotification({
+      category: 'checkin_reminder',
+      title: '✅ Safety Check-in Confirmed',
+      message: `Daily safety status verified at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Your ${this.thresholdDays}-day timer has been reset.`,
+      actionScreen: 'home',
+      read: true,
+    }).catch(() => {});
 
     this.notifyStateChange();
     this.syncWithBackend();
@@ -146,7 +173,7 @@ class DailyCheckInManagerClass {
       channel: 'system',
       status: 'Updated',
       detail: `Safety alert threshold configured to ${days} days.`,
-      isSimulation: false
+      isSimulation: false,
     });
 
     this.notifyStateChange();
@@ -163,7 +190,7 @@ class DailyCheckInManagerClass {
     this.isSimulationActive = true;
     this.simulatedDaysMissed = days;
 
-    const simulatedDate = new Date(Date.now() - (days * 24 * 60 * 60 * 1000) - (60 * 60 * 1000));
+    const simulatedDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60 * 60 * 1000);
     this.lastCheckInTimestamp = simulatedDate.toISOString();
 
     localStorage.setItem(STORAGE_KEYS.SIMULATION_ACTIVE, 'true');
@@ -178,10 +205,11 @@ class DailyCheckInManagerClass {
       channel: 'system',
       status: 'DEVELOPMENT SIMULATION',
       detail: `Simulated ${days} days missed. Threshold: ${this.thresholdDays} days.`,
-      isSimulation: true
+      isSimulation: true,
     });
 
     this.notifyStateChange();
+    this.syncWithBackend();
     return this.getState();
   }
 
@@ -200,6 +228,7 @@ class DailyCheckInManagerClass {
     localStorage.setItem(STORAGE_KEYS.LAST_DATE_STR, now.toDateString());
 
     this.notifyStateChange();
+    this.syncWithBackend();
     return this.getState();
   }
 
@@ -210,19 +239,66 @@ class DailyCheckInManagerClass {
     }
   }
 
-  private async syncWithBackend() {
+  async syncWithBackend() {
+    let profileName = auth.currentUser?.displayName || '';
+    if (!profileName) {
+      try {
+        const parsed = JSON.parse(SecureStorage.getItem('endlif_user_profile') || '{}');
+        if (parsed?.name) profileName = parsed.name;
+      } catch {
+        // Ignore
+      }
+    }
+
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => null);
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
       await fetch('/api/checkin/record', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           lastCheckInTimestamp: this.lastCheckInTimestamp,
           thresholdDays: this.thresholdDays,
-          isSimulation: this.isSimulationActive
-        })
+          isSimulation: this.isSimulationActive,
+          userName: profileName || 'ENDLIF Guardian',
+        }),
       });
     } catch {
       // Background worker handles persistent fallback
+    }
+
+    if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
+      const path = `users/${auth.currentUser.uid}/checkInStatus/current`;
+      try {
+        const statusRef = doc(db, 'users', auth.currentUser.uid, 'checkInStatus', 'current');
+        const snap = await getDoc(statusRef);
+        if (snap.exists()) {
+          await updateDoc(statusRef, {
+            thresholdDays: this.thresholdDays,
+            lastCheckInTimestamp: this.lastCheckInTimestamp.slice(0, 64),
+            isSimulation: this.isSimulationActive,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(statusRef, {
+            ownerUid: auth.currentUser.uid,
+            thresholdDays: this.thresholdDays,
+            lastCheckInTimestamp: this.lastCheckInTimestamp.slice(0, 64),
+            isSimulation: this.isSimulationActive,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.WRITE, path);
+        } catch {
+          // Non-fatal
+        }
+      }
     }
   }
 }
