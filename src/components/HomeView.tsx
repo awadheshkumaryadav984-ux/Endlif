@@ -62,7 +62,12 @@ export default function HomeView({
   const [carrierUptime, setCarrierUptime] = useState<string>('99.98%');
   const [holdProgress, setHoldProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
-  const holdIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const holdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sosTriggeredRef = useRef(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   // Missed Safety Check-In Alert state powered by DailyCheckInManager & EmergencyAlertManager
   const [checkInState, setCheckInState] = useState<CheckInState>(() => DailyCheckInManager.getState());
@@ -77,15 +82,23 @@ export default function HomeView({
     return list.length > 0 ? list : contacts;
   });
 
-  // Real-time ticking clock for high-stakes futuristic status monitoring
+  // Real-time ticking clock & connectivity listener
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
       setTickerTime(now.toLocaleTimeString([], { hour12: false }));
     };
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
     updateTime();
     const clockTimer = setInterval(updateTime, 1000);
-    return () => clearInterval(clockTimer);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      clearInterval(clockTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, []);
 
   // Listen to centralized check-in, alert, and circle state changes
@@ -133,17 +146,28 @@ export default function HomeView({
     };
   }, []);
 
-  // SOS button press-hold handler inside
-  const startHold = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
+  // Pure press-and-hold SOS trigger (prevents accidental single-tap activation)
+  const startHold = (e?: React.MouseEvent | React.TouchEvent | React.KeyboardEvent) => {
+    if (e) e.preventDefault();
+    if (holdIntervalRef.current || sosTriggeredRef.current) return;
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
     setIsHolding(true);
     setHoldProgress(0);
-    
+
     holdIntervalRef.current = setInterval(() => {
       setHoldProgress((prev) => {
         if (prev >= 100) {
-          clearInterval(holdIntervalRef.current!);
-          onSosTrigger();
+          if (holdIntervalRef.current) {
+            clearInterval(holdIntervalRef.current);
+            holdIntervalRef.current = null;
+          }
+          if (!sosTriggeredRef.current) {
+            sosTriggeredRef.current = true;
+            onSosTrigger();
+          }
           return 100;
         }
         return prev + 8;
@@ -153,14 +177,21 @@ export default function HomeView({
 
   const stopHold = () => {
     setIsHolding(false);
+    sosTriggeredRef.current = false;
     if (holdIntervalRef.current) {
       clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
     }
-    // Fade out progress quickly
-    const fadeOut = setInterval(() => {
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+    }
+    fadeIntervalRef.current = setInterval(() => {
       setHoldProgress((prev) => {
         if (prev <= 0) {
-          clearInterval(fadeOut);
+          if (fadeIntervalRef.current) {
+            clearInterval(fadeIntervalRef.current);
+            fadeIntervalRef.current = null;
+          }
           return 0;
         }
         return prev - 25;
@@ -171,12 +202,9 @@ export default function HomeView({
   useEffect(() => {
     return () => {
       if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
+      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
     };
   }, []);
-
-  const handleImmediateSosClick = () => {
-    onSosTrigger();
-  };
 
   const missedDaysCount = checkInState.missedDays;
   const alertActive = checkInState.isThresholdExceeded;
@@ -231,53 +259,67 @@ export default function HomeView({
       exit={{ opacity: 0 }}
       className="flex flex-col items-center justify-center p-6 pb-26 max-w-[600px] mx-auto w-full space-y-6 mt-16 text-slate-800"
     >
-      {/* Dynamic Cyber Header Grid */}
+      {/* Connectivity & Clock Header Card */}
       <div className="w-full">
         <div className="bg-white border border-slate-200/90 rounded-[20px] p-4 text-left shadow-2xs relative overflow-hidden">
           <div className="absolute top-2.5 right-3.5 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[8px] font-mono font-bold text-slate-400 uppercase tracking-widest">ONLINE</span>
+            <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            <span className="text-[9px] font-mono font-bold text-slate-500 uppercase tracking-widest">
+              {isOnline ? 'ONLINE' : 'OFFLINE'}
+            </span>
           </div>
-          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest font-mono">Telemetry Clock</p>
+          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest font-mono">Device Clock</p>
           <p className="text-xl font-black font-mono text-slate-900 tracking-tight mt-1">{tickerTime}</p>
-          <p className="text-[8px] font-mono text-indigo-505/90 font-bold mt-1 uppercase flex items-center gap-0.5">
-            <Globe className="w-2.5 h-2.5 text-indigo-600 animate-spin" style={{ animationDuration: '6s' }} /> GPS Sync Linked
+          <p className="text-[9px] font-mono text-slate-500 font-bold mt-1 uppercase flex items-center gap-1">
+            <Globe className="w-3 h-3 text-indigo-600" />
+            {isOnline ? `${activeContacts.length} Safety Circle contact(s)` : 'Offline — use direct call or SMS'}
           </p>
         </div>
       </div>
 
-      {/* Primary Safe/Danger status Banner Card */}
+      {/* Primary Safety Status Banner Card (reflects real alert state) */}
       <div 
-        className="w-full bg-slate-900 text-white rounded-[24px] p-5 flex items-center justify-between shadow-md relative overflow-hidden group border border-slate-800"
+        className={`w-full text-white rounded-[24px] p-5 flex items-center justify-between shadow-md relative overflow-hidden group border ${
+          alertActive ? 'bg-rose-950 border-rose-700' : 'bg-slate-900 border-slate-800'
+        }`}
       >
-        <div className="absolute inset-0 bg-gradient-to-r from-indigo-500/10 to-emerald-500/10 opacity-30 pointer-events-none" />
-        
         <div className="flex items-center gap-4 relative z-10">
-          <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-emerald-500/10 to-emerald-500/30 flex items-center justify-center text-emerald-400 border border-emerald-500/40 animate-pulse">
-            <ShieldCheck className="w-6 h-6 shrink-0" />
+          <div className={`w-11 h-11 rounded-full flex items-center justify-center border ${
+            alertActive
+              ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
+              : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+          }`}>
+            {alertActive ? <AlertTriangle className="w-6 h-6 shrink-0" /> : <ShieldCheck className="w-6 h-6 shrink-0" />}
           </div>
           <div className="text-left font-sans">
-            <h2 className="font-extrabold text-base text-slate-100 tracking-tight">YOU ARE CURRENTLY SECURED</h2>
-            <p className="text-[11px] text-slate-400 font-medium font-mono">Satellite grid monitor: Sector active • No alert triggers</p>
+            <h2 className="font-extrabold text-base text-slate-100 tracking-tight">
+              {alertActive ? 'MISSED CHECK-IN ALERT ACTIVE' : isSafeConfirmed ? 'CHECKED IN TODAY' : 'CHECK-IN PENDING'}
+            </h2>
+            <p className="text-[11px] text-slate-300 font-medium font-mono">
+              {alertActive
+                ? `${missedDaysCount} day(s) missed • Threshold: ${threshold} days`
+                : isOnline
+                  ? `Threshold: ${threshold} days • ${activeContacts.filter((c) => c.consentGiven && c.optedIntoEmergency).length} consenting guardian(s)`
+                  : 'Offline — cloud notifications unavailable until reconnected'}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Safety Biometric Check-in Panel (strictly lockable once-a-day) */}
+      {/* Daily Safety Check-in Panel */}
       <div className="w-full bg-white border border-slate-200/90 rounded-[24px] p-6 flex flex-col gap-4 shadow-sm relative overflow-hidden">
-        {/* Holographic scanner top decoration */}
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-500 opacity-80" />
 
         <div className="flex justify-between items-start">
           <div className="space-y-1 text-left">
-            <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest font-mono flex items-center gap-1">
-               Biometric Safety Verification
+            <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest font-mono flex items-center gap-1">
+              Daily Safety Check-In
             </h3>
-            <p className="text-xs text-slate-550 font-bold">
-              Secure anchor update state check: <span className="font-mono text-emerald-600 font-extrabold">{lastCheckInTime ? `at ${lastCheckInTime}` : 'Pending sync'}</span>
+            <p className="text-xs text-slate-600 font-bold">
+              Last confirmed: <span className="font-mono text-emerald-700 font-extrabold">{lastCheckInTime || 'Not recorded yet'}</span>
             </p>
           </div>
-          <Timer className="w-5 h-5 text-indigo-600 animate-pulse" />
+          <Timer className="w-5 h-5 text-indigo-600" />
         </div>
 
         <AnimatePresence mode="wait">
@@ -288,9 +330,9 @@ export default function HomeView({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={handleConfirmSafe}
-              className="w-full h-15 bg-gradient-to-r from-slate-900 to-indigo-950 text-white font-extrabold text-base rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-98 hover:from-slate-850 hover:to-indigo-900 duration-100 shadow-md border border-slate-800"
+              className="w-full h-15 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-base rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-98 duration-100 shadow-md border border-slate-800"
             >
-              <span>Verify Biometric Safety Status</span>
+              <span>Confirm I Am Safe Today</span>
             </motion.button>
           ) : (
             <motion.div 
@@ -322,20 +364,28 @@ export default function HomeView({
         <div className="absolute w-[250px] h-[250px] rounded-full bg-[#B30000]/10 animate-ping opacity-75 pointer-events-none" />
         <div className="absolute w-[220px] h-[220px] rounded-full bg-[#5A0000]/10 emergency-pulse z-0" />
         
-        {/* Interactive SOS Trigger Button */}
+        {/* Interactive SOS Hold-to-Activate Button (prevents accidental single-tap triggers) */}
         <motion.button 
-          onClick={handleImmediateSosClick}
+          type="button"
           onMouseDown={startHold}
           onMouseUp={stopHold}
           onMouseLeave={stopHold}
           onTouchStart={startHold}
           onTouchEnd={stopHold}
+          onTouchCancel={stopHold}
+          onKeyDown={(e) => {
+            if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) startHold(e);
+          }}
+          onKeyUp={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') stopHold();
+          }}
           animate={{ scale: isHolding ? 0.93 : 1 }}
-          className="relative w-[190px] h-[190px] rounded-full bg-gradient-to-br from-[#5A0000] to-[#B30000] flex flex-col items-center justify-center cursor-pointer shadow-[0_20px_50px_rgba(90,0,0,0.5)] hover:shadow-[0_24px_55px_rgba(179,0,0,0.6)] z-10 select-none outline-none group border-4 border-white transition-all select-none selection:bg-transparent"
-          title="SOS - Tap for Emergency"
+          aria-label="Hold to activate Emergency SOS"
+          className="relative w-[190px] h-[190px] rounded-full bg-gradient-to-br from-[#5A0000] to-[#B30000] flex flex-col items-center justify-center cursor-pointer shadow-[0_20px_50px_rgba(90,0,0,0.5)] hover:shadow-[0_24px_55px_rgba(179,0,0,0.6)] z-10 select-none outline-none focus-visible:ring-4 focus-visible:ring-rose-400 group border-4 border-white transition-all"
+          title="Hold to Activate Emergency SOS"
         >
           {/* Progress Circular border track */}
-          <svg className="absolute inset-0 w-full h-full -rotate-90 scale-102">
+          <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 190 190">
             <circle 
               cx="95" 
               cy="95" 
@@ -351,8 +401,8 @@ export default function HomeView({
 
           {/* Central emergency text */}
           <span className="text-5xl font-black text-white tracking-widest leading-none drop-shadow-md select-none">SOS</span>
-          <span className="text-[11px] font-extrabold text-rose-200 mt-2.5 uppercase tracking-widest leading-none select-none">
-            {isHolding ? `HOLDING ${Math.min(100, Math.round(holdProgress))}%` : 'Tap for Emergency'}
+          <span className="text-[11px] font-extrabold text-rose-100 mt-2.5 uppercase tracking-widest leading-none select-none">
+            {isHolding ? `HOLDING ${Math.min(100, Math.round(holdProgress))}%` : 'Hold for SOS'}
           </span>
         </motion.button>
       </div>
@@ -728,8 +778,9 @@ export default function HomeView({
                 )}
               </div>
 
-              {/* Safe Development Mode Dock */}
-              <div className="border-t border-slate-800 pt-3">
+              {/* Safe Development Mode Dock (Dev Only) */}
+              {import.meta.env.DEV && (
+                <div className="border-t border-slate-800 pt-3">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -749,7 +800,7 @@ export default function HomeView({
 
                 {showSimulator && (
                   <div className="bg-slate-950 border border-amber-950/60 rounded-2xl p-4 mt-3 space-y-3.5 text-left text-slate-100 shadow-lg relative">
-                    <div className="flex items-center justify-between border-b border-slate-850 pb-2">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                         <span className="text-[9px] font-mono text-amber-400 font-bold uppercase tracking-wider">
@@ -757,12 +808,12 @@ export default function HomeView({
                         </span>
                       </div>
                       <span className="text-[8px] font-mono text-slate-400">
-                        Zero Carrier Charges
+                        Local Only
                       </span>
                     </div>
 
                     <p className="text-[10px] text-slate-400 font-medium font-sans leading-normal">
-                      Simulate elapsed safety check-in intervals to verify threshold evaluation, canonical emergency message generation, and multi-channel fallback dispatches safely without sending unprompted real-world broadcasts.
+                      Simulate elapsed safety check-in intervals locally to verify threshold UI without sending real backend alerts.
                     </p>
 
                     <div className="grid grid-cols-2 gap-2 text-[10.5px] font-black font-mono">
@@ -774,7 +825,7 @@ export default function HomeView({
                           DailyCheckInManager.resetSimulation();
                           setAuditLogs(AlertAuditLogger.getLogs());
                         }}
-                        className="py-2.5 bg-slate-900 hover:bg-slate-850 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
+                        className="py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
                       >
                         <span className="text-[9px] uppercase">Reset to Today</span>
                         <span className="text-[7.5px] text-emerald-400 font-semibold">(Safe • 0 Days Missed)</span>
@@ -788,7 +839,7 @@ export default function HomeView({
                           DailyCheckInManager.simulateMissedDays(2);
                           setAuditLogs(AlertAuditLogger.getLogs());
                         }}
-                        className="py-2.5 bg-slate-900 hover:bg-slate-850 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
+                        className="py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
                       >
                         <span className="text-[9px] uppercase">Simulate 2 Days Missed</span>
                         <span className="text-[7.5px] text-amber-400 font-bold">(Triggers 2-day Threshold)</span>
@@ -802,7 +853,7 @@ export default function HomeView({
                           DailyCheckInManager.simulateMissedDays(3);
                           setAuditLogs(AlertAuditLogger.getLogs());
                         }}
-                        className="py-2.5 bg-slate-900 hover:bg-slate-850 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
+                        className="py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl border border-slate-800 cursor-pointer transition-all active:scale-98 flex flex-col items-center justify-center gap-0.5 font-bold"
                       >
                         <span className="text-[9px] uppercase">Simulate 3 Days Missed</span>
                         <span className="text-[7.5px] text-amber-400 font-bold">(Triggers 2 & 3-day)</span>
@@ -841,37 +892,10 @@ export default function HomeView({
                   </div>
                 )}
               </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
-
-      {/* Endlif Guardian Hub Banner */}
-      <div 
-        onClick={() => setScreen('creator_hub')}
-        className="w-full bg-slate-900 border border-slate-800 rounded-[24px] p-5 flex items-center gap-4 cursor-pointer hover:bg-slate-850 transition-all shadow-sm group relative overflow-hidden text-slate-100"
-      >
-        <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-550/20 transition-all" />
-        <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-700 to-emerald-500 text-white flex items-center justify-center group-hover:scale-105 transition-all shrink-0 shadow-md border border-indigo-500/30">
-          <Shield className="w-6 h-6 animate-pulse text-indigo-200" />
-        </div>
-        <div className="flex-1 text-left min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[8px] font-black font-mono bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 py-0.5 px-2 rounded uppercase tracking-wider">
-              GUARDIAN HUB
-            </span>
-            <span className="text-[8px] font-black font-mono bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 py-0.5 px-2 rounded uppercase tracking-wider">
-              SAFETY MOVEMENT
-            </span>
-          </div>
-          <p className="font-sans font-black text-sm text-slate-100 mt-1 uppercase tracking-tight">
-            Guardian Hub
-          </p>
-          <p className="text-[10px] text-slate-400 font-medium font-sans leading-normal line-clamp-1 truncate mt-0.5">
-            Invite someone. Help protect someone. Rise through 7 Guardian ranks and unlock verified attestation.
-          </p>
-        </div>
-        <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-slate-300 transition-colors shrink-0" />
       </div>
 
       {/* Voice Assistant Futuristic Shortcut */}

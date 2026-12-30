@@ -255,29 +255,16 @@ class WebPushManagerClass {
    * and updates Firestore & backend.
    */
   async refreshDeviceToken(): Promise<WebPushSetupResult> {
-    const messaging = await getFirebaseMessagingInstance();
     const oldToken = localStorage.getItem(DEVICE_TOKEN_LOCAL_KEY);
-    if (messaging && oldToken) {
-      try {
-        await deleteToken(messaging);
-      } catch {
-        // Proceed with fresh getToken even if deleteToken failed
-      }
-    }
-    if (oldToken) {
+    const result = await this.enableAndRegisterDevice();
+    if (result.success && result.token && oldToken && oldToken !== result.token) {
       await this.unregisterTokenFromBackend(oldToken);
-      if (auth.currentUser?.uid) {
+      if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
         const oldId = hashTokenId(oldToken);
-        try {
-          await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'deviceTokens', oldId));
-        } catch {
-          // Ignore if already deleted
-        }
+        await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'deviceTokens', oldId)).catch(() => {});
       }
     }
-    localStorage.removeItem(DEVICE_TOKEN_LOCAL_KEY);
-    localStorage.removeItem(DEVICE_TOKEN_ID_KEY);
-    return this.enableAndRegisterDevice();
+    return result;
   }
 
   /**

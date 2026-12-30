@@ -109,8 +109,12 @@ export async function testFirestoreConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration. Firestore client is offline.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      return; // Expected under default-deny Firestore security rules
+    }
+    if (msg.includes('the client is offline')) {
+      console.warn('Firestore client appears offline.');
     }
   }
 }

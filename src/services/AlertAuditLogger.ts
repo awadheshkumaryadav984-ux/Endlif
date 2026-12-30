@@ -1,7 +1,7 @@
 /**
  * ENDLIF AlertAuditLogger
- * Immutable, cryptographically timestamped event logging for all emergency actions,
- * check-in transitions, and delivery attempts.
+ * Local client event logging for safety actions, check-in transitions, and delivery attempts.
+ * Authoritative audit logs are generated server-side only.
  */
 
 import { AuditLogEntry } from '../types';
@@ -30,7 +30,6 @@ class AlertAuditLoggerClass {
 
   private persistLogs() {
     try {
-      // Keep most recent entries
       if (this.logs.length > MAX_LOCAL_LOGS) {
         this.logs = this.logs.slice(0, MAX_LOCAL_LOGS);
       }
@@ -41,7 +40,7 @@ class AlertAuditLoggerClass {
   }
 
   /**
-   * Records a security or alert event to the immutable log.
+   * Records a local client event for UI display.
    */
   log(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEntry {
     const newEntry: AuditLogEntry = {
@@ -53,27 +52,11 @@ class AlertAuditLoggerClass {
     this.logs.unshift(newEntry);
     this.persistLogs();
 
-    // Broadcast update event for UI subscribers
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('endlif_audit_updated', { detail: newEntry }));
     }
 
-    // Forward to backend if available asynchronously
-    this.forwardToBackend(newEntry);
-
     return newEntry;
-  }
-
-  private async forwardToBackend(entry: AuditLogEntry) {
-    try {
-      await fetch('/api/alerts/audit-logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry)
-      });
-    } catch {
-      // Offline tolerance: log remains securely in client storage
-    }
   }
 
   getLogs(filter?: { isSimulation?: boolean; eventType?: AuditLogEntry['eventType'] }): AuditLogEntry[] {

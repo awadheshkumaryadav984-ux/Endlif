@@ -14,6 +14,7 @@ import {
   CheckCircle2, 
   AlertTriangle,
   Shield,
+  ShieldAlert,
   Star,
   Key,
   Cpu,
@@ -56,6 +57,18 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
     aura: 'shield',
     motionStyle: 'run'
   });
+
+  // Real Decoy Mode state (synced with App.tsx via custom event)
+  const [decoyModeActive, setDecoyModeActive] = useState<boolean>(
+    () => localStorage.getItem('endlif_decoy_active') === 'true'
+  );
+
+  const handleToggleDecoyMode = (enabled: boolean) => {
+    localStorage.setItem('endlif_decoy_active', enabled ? 'true' : 'false');
+    setDecoyModeActive(enabled);
+    window.dispatchEvent(new Event('endlif_decoy_updated'));
+    if (window.navigator?.vibrate) window.navigator.vibrate(enabled ? [40, 30, 40] : 25);
+  };
 
   // Accordion Expand/Collapse State
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
@@ -682,9 +695,12 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                     </div>
                     <div className="flex-1 min-w-0 text-left">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[11px] text-slate-900 uppercase tracking-tight">Storage Scrambler</span>
+                        <span className="font-extrabold text-[11px] text-slate-900 uppercase tracking-tight">Local Storage Obfuscation</span>
                         <button
                           type="button"
+                          role="switch"
+                          aria-checked={cryptoShieldActive}
+                          aria-label="Toggle local storage obfuscation"
                           onClick={() => handleToggleCryptoShield(!cryptoShieldActive)}
                           className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer outline-none shrink-0 ${
                             cryptoShieldActive ? 'bg-emerald-500' : 'bg-slate-300'
@@ -693,20 +709,53 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                           <div className={`w-4 h-4 bg-white rounded-full shadow-md transform transition-transform ${cryptoShieldActive ? 'translate-x-4' : 'translate-x-0'}`} />
                         </button>
                       </div>
-                      <p className="text-[10px] text-slate-455 leading-normal mt-0.5">
-                        Encrypted XOR-shifted cypher blocks protect local safety records, emergency numbers, and profile details from cookie spyware elements.
+                      <p className="text-[10px] text-slate-500 leading-normal mt-0.5">
+                        Reversible XOR + Base64 obfuscation hides local records from casual inspection (not AES-256 encryption). Keep your device locked with a PIN or biometrics.
                       </p>
                       {cryptoShieldActive ? (
                         <div className="mt-1.5 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                           <span className="text-[8px] font-mono font-bold text-emerald-600 uppercase">Obfuscation Active</span>
                         </div>
                       ) : (
                         <div className="mt-1.5 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                          <span className="text-[8px] font-mono font-bold text-amber-600 uppercase">Plaintext state: Vulnerable</span>
+                          <span className="text-[8px] font-mono font-bold text-amber-600 uppercase">Plaintext Local Storage</span>
                         </div>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Real Decoy Mode Toggle */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex items-start gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0 mt-0.5">
+                      <ShieldAlert className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0 text-left">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[11px] text-slate-900 uppercase tracking-tight">Decoy Contact Mode</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={decoyModeActive}
+                          aria-label="Toggle decoy contact mode"
+                          onClick={() => handleToggleDecoyMode(!decoyModeActive)}
+                          className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer outline-none shrink-0 ${
+                            decoyModeActive ? 'bg-indigo-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <div className={`w-4 h-4 bg-white rounded-full shadow-md transform transition-transform ${decoyModeActive ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-normal mt-0.5">
+                        When enabled, your Safety Circle displays neutral placeholder contacts instead of your personal emergency contacts.
+                      </p>
+                      <div className="mt-1.5 flex items-center gap-1">
+                        <span className={`w-1.5 h-1.5 rounded-full ${decoyModeActive ? 'bg-indigo-600' : 'bg-slate-400'}`} />
+                        <span className={`text-[8px] font-mono font-bold uppercase ${decoyModeActive ? 'text-indigo-700' : 'text-slate-500'}`}>
+                          {decoyModeActive ? 'Decoy Contacts Active' : 'Normal Safety Circle'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </motion.div>
@@ -818,13 +867,15 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   className="space-y-4"
                 >
                   <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={simulateHackerAttack}
-                      className="flex-1 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-150 font-bold text-[9px] uppercase tracking-wider rounded-xl cursor-pointer transition-all flex items-center justify-center gap-1 active:scale-98"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 animate-bounce" /> Simulate Hack Intruder
-                    </button>
+                    {import.meta.env.DEV && (
+                      <button
+                        type="button"
+                        onClick={simulateHackerAttack}
+                        className="flex-1 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[9px] uppercase tracking-wider rounded-xl cursor-pointer transition-all flex items-center justify-center gap-1 active:scale-98"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Simulate Hack Intruder (Dev)
+                      </button>
+                    )}
                     {intruderLogs.length > 0 && (
                       <button
                         type="button"

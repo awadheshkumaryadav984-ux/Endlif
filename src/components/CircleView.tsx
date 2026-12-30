@@ -650,122 +650,34 @@ export default function CircleView({
 
       {/* ==================== INTERACTIVE IMMERSIVE OVERLAYS ==================== */}
 
-      {/* A. CALLING INTERFACE SIMULATOR */}
+      {/* A. NATIVE DIALER HANDOFF BANNER (no fake VoIP simulator) */}
       <AnimatePresence>
         {activeCallContact && (
-          <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-md z-50 flex flex-col justify-between p-8 text-center text-white select-none">
-            <div className="py-6 flex flex-col items-center gap-2">
-              <span className="text-[10px] bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-3.5 py-1 rounded-full font-black uppercase tracking-widest inline-block animate-pulse">
-                Encrypted Safety Call Out
-              </span>
-              <p className="text-[10px] text-slate-500 font-mono tracking-wider">Gateway Protocol: AES-GCM Direct VoIP Tube</p>
+          <div className="fixed inset-0 bg-slate-950/92 backdrop-blur-md z-50 flex flex-col items-center justify-center p-8 text-center text-white">
+            <div className="w-20 h-20 rounded-full bg-indigo-600/20 border border-indigo-400/40 flex items-center justify-center mb-6">
+              <Phone className="w-9 h-9 text-indigo-300" />
             </div>
-
-            {/* Profile Block with gorgeous calling status */}
-            <div className="space-y-6 flex-1 flex flex-col justify-center">
-              <div className="relative w-40 h-40 mx-auto flex items-center justify-center">
-                {/* Voice soundwave ripple effects */}
-                {callState === 'active' && (
-                  <>
-                    <span className="absolute inset-0 bg-[#5B4BFF]/20 rounded-full animate-ping" />
-                    <span className="absolute inset-2 bg-emerald-500/10 rounded-full animate-[ping_2.5s_infinite_ease-in-out]" />
-                    <span className="absolute inset-4 bg-[#5B4BFF]/10 rounded-full animate-[ping_3.5s_infinite]" />
-                  </>
-                )}
-                {callState === 'ringing' && (
-                  <span className="absolute inset-2 bg-emerald-500/15 rounded-full animate-pulse" />
-                )}
-                
-                <img 
-                  src={activeCallContact.avatar} 
-                  alt={activeCallContact.name} 
-                  className={`w-28 h-28 rounded-full object-cover relative z-10 shadow-lg border-2 transition-all duration-500 ${
-                    callState === 'active' 
-                      ? 'border-emerald-500 scale-105' 
-                      : 'border-slate-500 scale-100'
-                  }`}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = `https://lh3.googleusercontent.com/aida-public/AB6AXuAj9awLdHeoyRWhpmJ_G_9iEymBJIcMPqIXy66-tiksDTcwVcy8p_M6uySonXEmqlwnhOlRTGXLqHC9rHiRojZT-ojhHZZGwJbBaeaQob1KWy_sutgEsQm7A-PrfVYVT3DsZwL-ZvLXA5PJasMpUFsqhEHbmNBXbOewH8R4xh-i5KNIokS9OamLNXAydPYfn3YQBTJ64afZO2pIxoP1b3DVOm7NSqq6PS_K6-Yr4dU_oWHNeQDGWmSxp1Bn9WetsBAq36NnTqTj6OU`;
-                  }}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <h3 className="text-3xl font-black tracking-tight">{activeCallContact.name}</h3>
-                <p className="text-sm text-slate-400 font-mono tracking-wider">{activeCallContact.phone}</p>
-                
-                <div className="pt-2">
-                  {callState === 'connecting' && (
-                    <span className="text-xs text-indigo-400 animate-pulse font-bold uppercase tracking-widest block">Establishing Secure Routing...</span>
-                  )}
-                  {callState === 'ringing' && (
-                    <span className="text-xs text-teal-400 animate-pulse font-bold uppercase tracking-widest block">Ringing Secure Device...</span>
-                  )}
-                  {callState === 'active' && (
-                    <div className="space-y-3">
-                      <span className="text-xs text-emerald-400 font-black uppercase tracking-wider flex items-center justify-center gap-1.5">
-                        <span className="w-2 h-2 rounded bg-emerald-500 animate-ping inline-block" />
-                        Live Connection ({formatCallDuration(callDuration)})
-                      </span>
-                      
-                      {/* Active equalizer simulation bars */}
-                      <div className="flex items-center justify-center gap-1.5 h-6">
-                        {[16, 24, 12, 32, 20, 14, 28, 8, 18, 22].map((height, i) => (
-                          <span 
-                            key={i} 
-                            style={{ height: `${height}px` }} 
-                            className="w-1 bg-[#5B4BFF] rounded-full animate-pulse transition-all"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Calling Options Grid */}
-            <div className="pb-8 space-y-8 max-w-sm mx-auto w-full">
-              <div className="grid grid-cols-3 gap-4">
-                <button 
-                  onClick={() => setIsMuted(!isMuted)} 
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                    isMuted ? 'bg-red-500/20 border-red-500 text-red-400' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                  }`}
+            <h3 className="text-2xl font-black tracking-tight">{activeCallContact.name}</h3>
+            <p className="text-sm text-slate-300 font-mono tracking-wider mt-1">{activeCallContact.phone || 'No phone number saved'}</p>
+            <p className="text-xs text-slate-400 max-w-xs mt-3 leading-relaxed">
+              Calls are placed through your device&apos;s native phone app. If the dialer did not open automatically, tap Call Now below.
+            </p>
+            <div className="flex flex-col gap-3 w-full max-w-xs mt-8">
+              {activeCallContact.phone && (
+                <a
+                  href={`tel:${activeCallContact.phone.replace(/[^\d+]/g, '')}`}
+                  className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2"
                 >
-                  <MicOff className="w-5 h-5 mb-1.5" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wide">Mute</span>
-                </button>
-
-                <button 
-                  onClick={() => setIsSpeakerOn(!isSpeakerOn)} 
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                    isSpeakerOn ? 'bg-[#5B4BFF]/20 border-[#5B4BFF] text-white' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  <Volume2 className="w-5 h-5 mb-1.5" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wide">Speaker</span>
-                </button>
-
-                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-white/5 border border-white/5 text-slate-500 select-none">
-                  <Video className="w-5 h-5 mb-1.5" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wide">Video Off</span>
-                </div>
-              </div>
-
-              {/* End Call Button */}
-              <div className="space-y-4">
-                <button
-                  onClick={() => setActiveCallContact(null)}
-                  className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center mx-auto text-white shadow-lg active:scale-90 transition-all cursor-pointer"
-                  title="Hang Up call"
-                >
-                  <X className="w-7 h-7 stroke-[2.5]" />
-                </button>
-                <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-500 font-semibold font-mono tracking-wider uppercase">
-                  <Shield className="w-3.5 h-3.5 text-indigo-500" /> Secure satellite routing active
-                </div>
-              </div>
+                  <Phone className="w-4 h-4" /> Call Now
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveCallContact(null)}
+                className="w-full py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm cursor-pointer"
+              >
+                Close
+              </button>
             </div>
           </div>
         )}

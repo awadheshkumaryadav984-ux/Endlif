@@ -83,13 +83,15 @@ export class NotificationManager {
           lastCheckIn: lastCheckInFormatted,
           location: locationText,
           type: 'EMERGENCY_SAFETY_ALERT',
-          actionUrl: `https://endlif.app/alert/${alertId}`
+          actionUrl: `/?screen=home&alertId=${encodeURIComponent(alertId)}`
         }
       };
 
       const fcmResult = await FCMService.sendEmergencyAlert(contact, fcmPayload, isSimulation);
 
-      if (fcmResult.status === 'FCM Delivered' || fcmResult.status === 'FCM Sent') {
+      // Note: FCM server acceptance only confirms queuing, not device display.
+      // Only return early for non-emergency/simulation runs when no SMS fallback is configured.
+      if ((fcmResult.status === 'FCM Delivered' || fcmResult.status === 'FCM Sent') && !contact.phone) {
         return {
           ...baseRecord,
           channel: 'fcm',
@@ -97,7 +99,7 @@ export class NotificationManager {
           detail: fcmResult.detail
         };
       }
-      // If FCM failed or unreachable, proceed to fallbacks below!
+      // Continue to SMS/email fallback for redundancy when phone is present!
     }
 
     // 2. SECONDARY FALLBACK A: Gateway SMS / Device SMS

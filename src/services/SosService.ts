@@ -73,9 +73,13 @@ export class SosService {
 
     // Persist authorized incident record to Firestore if signed in with verified email
     if (auth.currentUser?.uid && auth.currentUser.emailVerified && !data.isDuplicateReused) {
+      const eligibleContacts = params.contacts.filter(
+        (c) => c.consentGiven === true && c.optedIntoEmergency === true
+      );
+
       const authorizedUids = Array.from(
         new Set(
-          params.contacts
+          eligibleContacts
             .map((c) => c.memberUid)
             .filter((v): v is string => typeof v === 'string' && v.length > 0)
         )
@@ -83,7 +87,7 @@ export class SosService {
 
       const authorizedEmails = Array.from(
         new Set(
-          params.contacts
+          eligibleContacts
             .map((c) => c.email?.trim().toLowerCase())
             .filter((v): v is string => typeof v === 'string' && v.length > 0)
         )
@@ -97,7 +101,7 @@ export class SosService {
           status: incident.status,
           latitude: incident.initialLocation.latitude,
           longitude: incident.initialLocation.longitude,
-          accuracy: incident.initialLocation.accuracy ?? 10,
+          accuracy: incident.initialLocation.accuracy ?? 0,
           mapsUrl: incident.initialLocation.mapsUrl.slice(0, 500),
           alertMessage: incident.alertMessage.slice(0, 2000),
           authorizedUids,
@@ -119,7 +123,7 @@ export class SosService {
       id: `notif_sos_${incident.id}`,
       category: 'emergency_sos',
       title: `🚨 Emergency SOS Active (${incident.id})`,
-      message: `Live GPS shared (${incident.initialLocation.mapsUrl}). Dispatched alerts to ${incident.notifications.length} Safety Circle member(s).`,
+      message: `Live GPS shared (${incident.initialLocation.mapsUrl}). Dispatched alerts to ${incident.notifications.length} consenting Safety Circle member(s).`,
       actionScreen: 'sos',
       incidentId: incident.id,
       senderName: incident.userName,
@@ -164,7 +168,7 @@ export class SosService {
         await updateDoc(doc(db, 'sosIncidents', params.incidentId), {
           latitude: params.latitude,
           longitude: params.longitude,
-          accuracy: Math.round(params.accuracy ?? 10),
+          accuracy: Math.round(params.accuracy ?? 0),
           mapsUrl: String(data.location.mapsUrl).slice(0, 500),
           updatedAt: serverTimestamp(),
         });
@@ -218,7 +222,14 @@ export class SosService {
       body: JSON.stringify(params),
     });
 
-    // Clear local active incident cache
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error || `Failed to cancel SOS: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Clear local active incident cache only after backend confirmed cancellation
     SecureStorage.removeItem(ACTIVE_SOS_INCIDENT_KEY);
 
     if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
@@ -237,12 +248,6 @@ export class SosService {
       }
     }
 
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.error || `Failed to cancel SOS: ${response.status}`);
-    }
-
-    const data = await response.json();
     return data.incident;
   }
 

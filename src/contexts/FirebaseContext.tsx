@@ -9,6 +9,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../firebase';
+import { SecureStorage } from '../utils/security';
 
 interface FirebaseContextValue {
   user: User | null;
@@ -43,7 +44,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       setUser(firebaseUser);
       setAuthReady(true);
 
-      if (firebaseUser) {
+      if (firebaseUser && firebaseUser.emailVerified) {
         const displayName = (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'ENDLIF Guardian').slice(0, 120);
         const photoUrl = (firebaseUser.photoURL || '').slice(0, 1000);
         const userPath = `users/${firebaseUser.uid}`;
@@ -127,6 +128,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async (): Promise<void> => {
+    SecureStorage.clearSensitiveSessionData();
     await signOut(auth);
   }, []);
 

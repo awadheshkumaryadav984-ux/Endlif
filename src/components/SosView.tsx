@@ -78,18 +78,23 @@ export default function SosView({ onCancelSos, contacts = [], viewedIncidentId =
   const [cancelHoldProgress, setCancelHoldProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
-  const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+      if (fadeTimerRef.current) clearInterval(fadeTimerRef.current);
+    };
+  }, []);
 
   // Soundwave & Voice
   const [pulseBeats, setPulseBeats] = useState<number[]>([14, 22, 10, 26, 18, 8, 24]);
   const [isAchyutaMuted, setIsAchyutaMuted] = useState(false);
   const [emergencyLogs, setEmergencyLogs] = useState<string[]>([]);
 
-  // Safety Circle contacts
-  const validContacts = (contacts && contacts.length > 0) ? contacts : [
-    { id: 'guardian_father', name: 'Father (Rajesh)', role: 'Primary Guardian', status: 'Active' as const, avatar: '', online: true, phone: '+919876543210' },
-    { id: 'guardian_mother', name: 'Mother (Sunita)', role: 'Primary Guardian', status: 'Active' as const, avatar: '', online: true, phone: '+919812345678' }
-  ];
+  // Safety Circle contacts (never invent fake contacts)
+  const validContacts = contacts && contacts.length > 0 ? contacts : [];
 
   const addLog = (text: string) => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -167,7 +172,7 @@ export default function SosView({ onCancelSos, contacts = [], viewedIncidentId =
       addLog("Initializing Emergency SOS Protocol. Acquiring high-accuracy GPS fix...");
 
       // 1. Retrieve user profile
-      let userName = user?.displayName || 'Adele Vance';
+      let userName = user?.displayName || 'ENDLIF User';
       const profileStr = SecureStorage.getItem('endlif_user_profile');
       if (profileStr) {
         try {
@@ -178,65 +183,72 @@ export default function SosView({ onCancelSos, contacts = [], viewedIncidentId =
         }
       }
 
-      // 2. Resolve initial GPS fix
-      let lat = 28.6315;
-      let lng = 77.2167;
-      let accuracy = 15;
+      // 2. Resolve real GPS fix (never invent fallback coordinates)
+      let realCoords: { lat: number; lng: number; accuracy: number; mapsUrl: string } | null = null;
 
       try {
         const snapshot = await LocationService.updateCurrentLocation();
-        if (snapshot && snapshot.lat && snapshot.lng) {
-          lat = snapshot.lat;
-          lng = snapshot.lng;
-          accuracy = snapshot.accuracyMeters || 10;
+        if (
+          snapshot &&
+          typeof snapshot.lat === 'number' &&
+          typeof snapshot.lng === 'number' &&
+          Number.isFinite(snapshot.lat) &&
+          Number.isFinite(snapshot.lng)
+        ) {
+          const accuracy = Math.round(snapshot.accuracyMeters || 0);
+          const mapsUrl = `https://www.google.com/maps?q=${snapshot.lat.toFixed(6)},${snapshot.lng.toFixed(6)}`;
+          realCoords = { lat: snapshot.lat, lng: snapshot.lng, accuracy, mapsUrl };
           setGpsStatus('STREAMING');
-          addLog(`GPS Fix acquired: ${lat.toFixed(5)}°, ${lng.toFixed(5)}° (±${accuracy}m).`);
+          setCurrentLocation({
+            latitude: snapshot.lat,
+            longitude: snapshot.lng,
+            accuracy,
+            mapsUrl,
+            lastUpdated: new Date().toISOString()
+          });
+          addLog(`GPS Fix acquired: ${snapshot.lat.toFixed(5)}°, ${snapshot.lng.toFixed(5)}° (±${accuracy}m).`);
         } else {
-          addLog("Hardware GPS lock delayed. Utilizing network-assisted coordinates.");
+          setGpsStatus('UNAVAILABLE');
+          addLog("GPS location unavailable. Enable location permissions or call emergency services (112/911) directly and state your location.");
         }
       } catch (err: any) {
-        addLog(`Geolocation warning: ${err.message || 'Using fallback coordinates'}`);
+        setGpsStatus('UNAVAILABLE');
+        addLog(`Geolocation unavailable: ${err.message || 'Permission denied'}. Do not rely on fabricated coordinates.`);
       }
 
-      const initialMapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-      if (isMounted) {
-        setCurrentLocation({
-          latitude: lat,
-          longitude: lng,
-          accuracy,
-          mapsUrl: initialMapsUrl,
-          lastUpdated: new Date().toISOString()
-        });
-      }
-
-      // 3. Activate SOS on backend with real coordinates & Safety Circle
+      // 3. Activate SOS on backend ONLY when real GPS coordinates are available
       let activeIncidentId = incident?.id || '';
-      try {
-        addLog(`Transmitting emergency distress beacon for ${userName} to server...`);
-        const activatedIncident = await SosService.activateSos({
-          userName,
-          latitude: lat,
-          longitude: lng,
-          accuracy,
-          contacts: validContacts
-        });
+      if (realCoords) {
+        try {
+          addLog(`Transmitting emergency distress beacon for ${userName} to server...`);
+          const activatedIncident = await SosService.activateSos({
+            userName,
+            latitude: realCoords.lat,
+            longitude: realCoords.lng,
+            accuracy: realCoords.accuracy,
+            contacts: validContacts
+          });
 
-        if (!isMounted) return;
+          if (!isMounted) return;
 
-        activeIncidentId = activatedIncident.id;
-        setIncident(activatedIncident);
-        setIncidentId(activatedIncident.id);
-        setNotifications(activatedIncident.notifications);
-        setIsActivating(false);
-        addLog(`Incident ID confirmed: ${activatedIncident.id}.`);
-        addLog(`Dispatched FCM emergency notifications to ${activatedIncident.notifications.length} Safety Circle contacts.`);
-      } catch (err: any) {
-        console.error("[SosView] Activation failed:", err);
-        if (isMounted) {
-          setActivationError(err.message || "Failed to establish server connection");
+          activeIncidentId = activatedIncident.id;
+          setIncident(activatedIncident);
+          setIncidentId(activatedIncident.id);
+          setNotifications(activatedIncident.notifications);
           setIsActivating(false);
-          addLog(`Server communication alert: ${err.message}`);
+          addLog(`Incident ID confirmed: ${activatedIncident.id}.`);
+          addLog(`Dispatched FCM emergency notifications to ${activatedIncident.notifications.length} consenting Safety Circle contacts.`);
+        } catch (err: any) {
+          console.error("[SosView] Activation failed:", err);
+          if (isMounted) {
+            setActivationError(err.message || "Failed to establish server connection. Please call local emergency services directly.");
+            setIsActivating(false);
+            addLog(`Server communication alert: ${err.message}`);
+          }
         }
+      } else if (isMounted) {
+        setActivationError("Real GPS location is unavailable. Please enable location permissions and retry, or call 112 / 911 directly.");
+        setIsActivating(false);
       }
 
       // 4. Start continuous location stream
@@ -337,11 +349,18 @@ export default function SosView({ onCancelSos, contacts = [], viewedIncidentId =
     setIsHolding(false);
     if (holdTimerRef.current) {
       clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
     }
-    const fadeOut = setInterval(() => {
+    if (fadeTimerRef.current) {
+      clearInterval(fadeTimerRef.current);
+    }
+    fadeTimerRef.current = setInterval(() => {
       setCancelHoldProgress((prev) => {
         if (prev <= 0) {
-          clearInterval(fadeOut);
+          if (fadeTimerRef.current) {
+            clearInterval(fadeTimerRef.current);
+            fadeTimerRef.current = null;
+          }
           return 0;
         }
         return prev - 15;

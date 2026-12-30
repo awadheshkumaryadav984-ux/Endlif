@@ -10,7 +10,7 @@ export default function BottomNav({ activeScreen, setScreen }: BottomNavProps) {
   // If we are currently in SOS active screen, hide standard bottom navigation
   if (activeScreen === 'sos') return null;
 
-  const isDark = ['resources', 'account', 'creator_hub'].includes(activeScreen);
+  const isDark = activeScreen === 'resources';
 
   const navItems: Array<{ id: Screen; label: string; icon: typeof Home; isAchyuta?: boolean }> = [
     { id: 'home', label: 'HOME', icon: Home },

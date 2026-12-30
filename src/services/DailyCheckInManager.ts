@@ -209,7 +209,7 @@ class DailyCheckInManagerClass {
     });
 
     this.notifyStateChange();
-    this.syncWithBackend();
+    // Never sync simulated missed days into the live backend escalation daemon
     return this.getState();
   }
 
@@ -250,24 +250,24 @@ class DailyCheckInManagerClass {
       }
     }
 
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (auth.currentUser) {
+    if (!this.isSimulationActive && auth.currentUser?.uid && auth.currentUser.emailVerified) {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        await fetch('/api/checkin/record', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            lastCheckInTimestamp: this.lastCheckInTimestamp,
+            thresholdDays: this.thresholdDays,
+            isSimulation: false,
+            userName: profileName || 'ENDLIF User',
+          }),
+        });
+      } catch {
+        // Background worker handles persistent fallback
       }
-      await fetch('/api/checkin/record', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          lastCheckInTimestamp: this.lastCheckInTimestamp,
-          thresholdDays: this.thresholdDays,
-          isSimulation: this.isSimulationActive,
-          userName: profileName || 'ENDLIF Guardian',
-        }),
-      });
-    } catch {
-      // Background worker handles persistent fallback
     }
 
     if (auth.currentUser?.uid && auth.currentUser.emailVerified) {

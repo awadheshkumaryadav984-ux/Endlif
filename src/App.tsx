@@ -11,7 +11,6 @@ import ResourcesView from './components/ResourcesView';
 import AssistantView from './components/AssistantView';
 import SosView from './components/SosView';
 import AccountView from './components/AccountView';
-import CreatorHubView from './components/CreatorHubView';
 import { AvatarConfig } from './components/ThreeDAvatar';
 import PlexusBackground from './components/PlexusBackground';
 import NotificationCenterModal from './components/NotificationCenterModal';
@@ -28,11 +27,22 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
   const [viewedIncidentId, setViewedIncidentId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<Contact[]>(INITIAL_CONTACTS);
-  const [lastCheckInTime, setLastCheckInTime] = useState<string>('04:32 PM');
+  const [lastCheckInTime, setLastCheckInTime] = useState<string>(() => {
+    const state = DailyCheckInManager.getState();
+    return state.lastCheckInTimestamp
+      ? new Date(state.lastCheckInTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
+  });
 
-  const [decoyModeActive] = useState<boolean>(() => localStorage.getItem('endlif_decoy_active') === 'true');
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-  const [profile, setProfile] = useState({ name: 'Adele Vance', gender: 'Female' });
+  const [decoyModeActive, setDecoyModeActive] = useState<boolean>(
+    () => localStorage.getItem('endlif_decoy_active') === 'true'
+  );
+
+  const [profile, setProfile] = useState({ name: 'User', gender: '' });
   const [avatar, setAvatar] = useState<AvatarConfig>({
     character: 'elephant',
     theme: 'ruby',
@@ -48,13 +58,29 @@ export default function App() {
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [foregroundBanner, setForegroundBanner] = useState<EndlifNotificationItem | null>(null);
 
+  // Track real browser connectivity & Decoy Mode toggle events
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const onDecoyUpdate = () => setDecoyModeActive(localStorage.getItem('endlif_decoy_active') === 'true');
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('endlif_decoy_updated', onDecoyUpdate);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('endlif_decoy_updated', onDecoyUpdate);
+    };
+  }, []);
+
   // Read deep-link parameters (?screen=sos&incidentId=...) from Service Worker openWindow
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const screenParam = params.get('screen') as Screen | null;
     const incidentParam = params.get('incidentId');
-    if (screenParam && ['home', 'circle', 'resources', 'assistant', 'sos', 'account', 'creator_hub'].includes(screenParam)) {
+    if (screenParam && ['home', 'circle', 'resources', 'assistant', 'sos', 'account'].includes(screenParam)) {
       if (screenParam === 'sos' && incidentParam) {
         setViewedIncidentId(incidentParam);
       }
@@ -71,7 +97,7 @@ export default function App() {
       if (user.displayName) {
         setProfile((prev) => ({
           ...prev,
-          name: prev.name === 'Adele Vance' ? user.displayName || prev.name : prev.name,
+          name: prev.name === 'User' ? user.displayName || prev.name : prev.name,
         }));
       }
 
@@ -249,8 +275,6 @@ export default function App() {
         return 'Assistant AI';
       case 'account':
         return 'Safety Profile';
-      case 'creator_hub':
-        return 'Guardian Hub';
       default:
         return 'Endlif';
     }
@@ -291,8 +315,6 @@ export default function App() {
         );
       case 'account':
         return <AccountView setScreen={setScreen} />;
-      case 'creator_hub':
-        return <CreatorHubView />;
       default:
         return (
           <HomeView
@@ -307,15 +329,29 @@ export default function App() {
     }
   };
 
-  const isDarkBackgroundScreen = ['resources', 'creator_hub'].includes(screen);
+  const isDarkBackgroundScreen = screen === 'resources';
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans select-none overflow-x-hidden transition-all duration-500 relative ${
+      className={`min-h-screen flex flex-col font-sans overflow-x-hidden transition-all duration-500 relative ${
         isDarkBackgroundScreen ? 'bg-[#05050e] text-slate-100' : 'bg-slate-50 text-slate-800'
       }`}
     >
+      {!isOnline && (
+        <div
+          role="alert"
+          className="fixed top-0 left-0 right-0 z-[150] bg-amber-600 text-white px-4 py-2 text-xs font-bold flex items-center justify-between gap-3 shadow-md"
+        >
+          <span>Offline mode — cloud alerts cannot be sent. Use direct cellular call or SMS.</span>
+          <a
+            href="tel:112"
+            className="shrink-0 bg-white text-amber-800 px-2.5 py-1 rounded-lg font-black text-[11px] hover:bg-amber-50"
+          >
+            Call 112
+          </a>
+        </div>
+      )}
       <AnimatePresence>
         {isDarkBackgroundScreen && (
           <motion.div
