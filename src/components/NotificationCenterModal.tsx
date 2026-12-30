@@ -346,18 +346,20 @@ export default function NotificationCenterModal({
                   <span>Push &amp; Devices</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('test')}
-                  className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                    activeTab === 'test'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  <span>Dev Test</span>
-                </button>
+                {import.meta.env.DEV && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('test')}
+                    className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      activeTab === 'test'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    <span>Dev Test</span>
+                  </button>
+                )}
               </div>
             </div>
 

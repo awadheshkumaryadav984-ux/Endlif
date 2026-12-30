@@ -160,7 +160,7 @@ export interface AuditLogEntry {
   isSimulation: boolean;
 }
 
-export type Screen = 'home' | 'circle' | 'resources' | 'assistant' | 'sos' | 'account' | 'creator_hub';
+export type Screen = 'home' | 'circle' | 'resources' | 'assistant' | 'sos' | 'account';
 
 export interface EmergencyService {
   id: string;

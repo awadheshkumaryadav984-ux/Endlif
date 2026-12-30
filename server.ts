@@ -1,8 +1,10 @@
 import express from "express";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
-import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 import { initializeApp as initializeAdminApp, getApps as getAdminApps, getApp as getAdminApp, cert, applicationDefault, App as AdminApp, ServiceAccount } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
@@ -262,36 +264,154 @@ function getGeminiClient(): GoogleGenAI | null {
   return aiClient;
 }
 
+function asyncHandler(
+  fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<any>
+) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function isValidLatLng(lat: unknown, lng: unknown): lat is number {
+  return (
+    typeof lat === "number" &&
+    typeof lng === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
+function isValidEmail(value: unknown): value is string {
+  return typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) && value.trim().length <= 254;
+}
+
+function isValidE164Phone(value: unknown): value is string {
+  return typeof value === "string" && /^\+[1-9]\d{6,14}$/.test(value.replace(/[\s\-()]/g, ""));
+}
+
+function parseValidIsoTimestamp(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const now = Date.now();
+  // Reject wildly invalid dates (> 1 year in the future or before 2020)
+  if (ms < Date.UTC(2020, 0, 1) || ms > now + 366 * 24 * 60 * 60 * 1000) return null;
+  return new Date(ms).toISOString();
+}
+
+function sanitizeActionUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "/";
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const allowedOrigin = process.env.APP_URL ? new URL(process.env.APP_URL).origin : "";
+    if (parsed.protocol === "https:" && (parsed.origin === allowedOrigin || parsed.hostname.endsWith(".google.com"))) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback to root
+  }
+  return "/";
+}
+
+function sanitizeAiContext(raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "No live telemetry context provided.";
+  const ctx = raw as Record<string, unknown>;
+  const safe: Record<string, string | number | boolean> = {};
+  if (typeof ctx.screen === "string") safe.screen = ctx.screen.slice(0, 32);
+  if (typeof ctx.isOnline === "boolean") safe.isOnline = ctx.isOnline;
+  if (typeof ctx.gpsAvailable === "boolean") safe.gpsAvailable = ctx.gpsAvailable;
+  if (typeof ctx.circleCount === "number" && Number.isFinite(ctx.circleCount)) {
+    safe.circleCount = Math.min(Math.max(Math.round(ctx.circleCount), 0), 50);
+  }
+  if (typeof ctx.countryCode === "string") safe.countryCode = ctx.countryCode.slice(0, 8);
+  return JSON.stringify(safe);
+}
+
+function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const parsedPort = Number(process.env.PORT);
+  const PORT = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
-  app.use(express.json());
+  // Respect X-Forwarded-For behind Cloud Run / reverse proxies
+  app.set("trust proxy", 1);
+
+  // Security headers (CSP disabled at Express layer so Firebase Auth popups & Google Maps tiles function cleanly; add tailored CSP at edge/host)
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+      crossOriginEmbedderPolicy: false,
+    })
+  );
+
+  app.use(express.json({ limit: "256kb" }));
+
+  const globalApiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: "Too many requests. Please slow down and try again." },
+  });
+
+  const aiRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: "AI assistant rate limit reached. Please wait a moment." },
+  });
+
+  const smsRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: "SMS rate limit reached. Please use direct cellular dial/SMS." },
+  });
+
+  app.use("/api/", globalApiLimiter);
 
   // Health check endpoint
-  app.get("/api/health", (req, res) => {
-    res.json({ status: "ok" });
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok", timestamp: new Date().toISOString() });
   });
 
   // API route for Achyuta AI powered by Gemini API with Endlif domain intelligence & responsible safety principles
-  app.post(["/api/achyuta/chat", "/api/gemini/chat"], async (req, res) => {
+  app.post(["/api/achyuta/chat", "/api/gemini/chat"], aiRateLimiter, async (req, res) => {
     try {
-      const { prompt, history, context } = req.body;
+      const { prompt, history, context } = req.body || {};
 
-      if (!prompt || typeof prompt !== "string") {
+      if (!prompt || typeof prompt !== "string" || prompt.trim().length === 0) {
         return res.status(400).json({ error: "Missing or invalid 'prompt' in request body." });
+      }
+      if (prompt.length > 4000) {
+        return res.status(400).json({ error: "Prompt exceeds maximum allowed length (4000 characters)." });
+      }
+      if (history !== undefined && (!Array.isArray(history) || history.length > 30)) {
+        return res.status(400).json({ error: "Invalid conversation history." });
       }
 
       const ai = getGeminiClient();
       if (!ai) {
-        console.warn("[Achyuta AI] GEMINI_API_KEY is not configured on the server. Providing tactical fallback response.");
-        return res.json({
-          success: true,
-          source: "local_guardian_engine",
-          model: "local-tactical-v2",
+        console.warn("[Achyuta AI] GEMINI_API_KEY is not configured on the server.");
+        return res.status(503).json({
+          success: false,
+          source: "ai_unconfigured",
+          model: "none",
           safetyLevel: "normal",
-          tacticalSummary: "Local Guardian Telemetry active.",
-          reply: `Achyuta AI Guardian is active in local telemetry mode. Connected to Endlif real-time perimeter sensors. To activate full generative neural intelligence, attach your GEMINI_API_KEY in Settings > Secrets. How can I assist your safety and guardian circle today?`,
+          tacticalSummary: "AI service not configured. Emergency SOS and direct dialing remain available.",
+          reply: `Achyuta AI is currently offline because \`GEMINI_API_KEY\` is not configured on the server. You can still use **Emergency SOS**, **Safety Circle**, and direct emergency calling (**112 / 911** depending on your region).`,
           actions: [
             { id: "start_timer_15", label: "Start 15m Safety Timer", type: "timer", minutes: 15 },
             { id: "open_circle", label: "Open Safety Circle", type: "navigate", screen: "circle" },
@@ -577,13 +697,13 @@ You MUST respond with a valid JSON object adhering to this schema:
       });
     } catch (err: any) {
       console.error("[Achyuta AI] Error generating response from Gemini API:", err);
-      return res.json({
-        success: true,
-        source: "resilient_fallback",
-        model: "local-tactical-v2",
-        reply: `Achyuta AI Guardian is operational in tactical fallback mode. All Endlif safety monitors, SOS beacons, and emergency helplines are standing by. State your safety request or tap below.`,
+      return res.status(502).json({
+        success: false,
+        source: "ai_unavailable",
+        model: "none",
+        reply: `Achyuta AI is temporarily unavailable. Emergency SOS, Safety Circle, and direct calling to local emergency services remain ready.`,
         safetyLevel: "normal",
-        tacticalSummary: "Tactical Offline Shield Active",
+        tacticalSummary: "AI temporarily unavailable — direct safety tools remain ready.",
         actions: [
           { id: "start_timer", label: "Start 15m Safety Timer", type: "timer", minutes: 15 },
           { id: "trigger_sos", label: "Trigger SOS Beacon", type: "sos" },
@@ -594,23 +714,24 @@ You MUST respond with a valid JSON object adhering to this schema:
   });
 
   // Dedicated real-time Search Grounded Safety Briefing endpoint with rapid resilient fallback
-  app.post("/api/achyuta/briefing", async (req, res) => {
+  app.post("/api/achyuta/briefing", aiRateLimiter, async (req, res) => {
     try {
-      const { topic } = req.body || {};
+      const rawTopic = req.body?.topic;
+      const topic = typeof rawTopic === "string" ? rawTopic.trim().slice(0, 300) : "";
       const ai = getGeminiClient();
 
       if (!ai) {
-        return res.json({
-          success: true,
-          briefing: "All Endlif perimeter sensors online. Safety Circle and GPS beacon standing by for one-touch dispatch. Maintain situational awareness during transit.",
+        return res.status(503).json({
+          success: false,
+          briefing: "Live AI safety briefings are unavailable until GEMINI_API_KEY is configured. Keep emergency contacts updated and verify your location permissions.",
           advisoryLevel: "normal",
           groundingSources: [],
-          model: "local-tactical",
+          model: "none",
           isSearchGrounded: false,
         });
       }
 
-      const queryPrompt = topic || "Provide an urgent 2-sentence situational safety readiness brief for transit, weather hazards, or public emergency precautions for today in 2026. Keep it concise, actionable, and calm.";
+      const queryPrompt = topic || "Provide an urgent 2-sentence situational safety readiness brief for transit, weather hazards, or public emergency precautions for today. Keep it concise, actionable, and calm.";
       const raceWithTimeout = <T>(p: Promise<T>, ms: number) =>
         Promise.race([
           p,
@@ -681,22 +802,22 @@ You MUST respond with a valid JSON object adhering to this schema:
       }
 
       return res.json({
-        success: true,
-        briefing: briefingText || "All Endlif perimeter sensors online. Safety Circle and GPS beacon standing by for one-touch dispatch. Maintain situational awareness during transit.",
+        success: Boolean(briefingText),
+        briefing: briefingText || "Live AI briefing temporarily unavailable. Keep your Safety Circle updated and confirm location permissions are active.",
         advisoryLevel: "normal",
         groundingSources,
         groundingQueries,
-        model: modelUsed,
+        model: briefingText ? modelUsed : "none",
         isSearchGrounded: groundingSources.length > 0,
       });
     } catch (err: any) {
       console.warn("[Achyuta Briefing] Error:", err?.message || err);
-      return res.json({
-        success: true,
-        briefing: "All Endlif perimeter sensors online. Safety Circle and GPS beacon standing by for one-touch dispatch. Maintain situational awareness during transit.",
+      return res.status(502).json({
+        success: false,
+        briefing: "Live AI briefing temporarily unavailable. Keep your Safety Circle updated and confirm location permissions are active.",
         advisoryLevel: "normal",
         groundingSources: [],
-        model: "local-tactical",
+        model: "none",
         isSearchGrounded: false,
       });
     }
@@ -752,6 +873,12 @@ You MUST respond with a valid JSON object adhering to this schema:
         error: "Authentication required. Please sign in with your Firebase account.",
       });
     }
+    if (!authUser.emailVerified) {
+      return res.status(403).json({
+        success: false,
+        error: "Verified email address required to access protected ENDLIF safety APIs.",
+      });
+    }
     (req as any).authUser = authUser;
     next();
   }
@@ -804,15 +931,26 @@ You MUST respond with a valid JSON object adhering to this schema:
   // Server-authoritative device token registry keyed by Firebase UID & email index
   const userDeviceTokens = new Map<string, RegisteredTokenEntry[]>();
   const emailToUidIndex = new Map<string, string>();
-  const serverAuditLogs: any[] = [];
+  const serverAuditLogs: Array<Record<string, any>> = [];
+
+  function pushServerAuditLog(entry: Record<string, any>) {
+    serverAuditLogs.unshift({
+      ...entry,
+      receivedAt: new Date().toISOString(),
+    });
+    if (serverAuditLogs.length > 500) {
+      serverAuditLogs.length = 500;
+    }
+  }
 
   function removeInvalidTokenEverywhere(invalidToken: string) {
     for (const [uid, entries] of userDeviceTokens.entries()) {
       const filtered = entries.filter((e) => e.token !== invalidToken);
       if (filtered.length !== entries.length) {
         userDeviceTokens.set(uid, filtered);
-        serverAuditLogs.unshift({
-          id: `audit_tok_prune_${Date.now()}`,
+        pushServerAuditLog({
+          id: `audit_tok_prune_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
+          ownerUid: uid,
           timestamp: new Date().toISOString(),
           eventType: "FCM_DISPATCH_ATTEMPT",
           severity: "warning",
@@ -828,11 +966,12 @@ You MUST respond with a valid JSON object adhering to this schema:
 
   function isInvalidTokenError(err: any): boolean {
     const code = String(err?.code || err?.errorInfo?.code || "");
+    const message = String(err?.message || "");
     return (
       code === "messaging/registration-token-not-registered" ||
       code === "messaging/invalid-registration-token" ||
-      code === "messaging/invalid-argument" ||
-      code === "messaging/mismatched-credential"
+      code === "messaging/mismatched-credential" ||
+      (code === "messaging/invalid-argument" && message.toLowerCase().includes("registration token"))
     );
   }
 
@@ -847,8 +986,9 @@ You MUST respond with a valid JSON object adhering to this schema:
   }
 
   /**
-   * Sends a real FCM HTTP v1 notification via Firebase Admin SDK.
-   * Never fakes delivery; detects and prunes invalid tokens automatically.
+   * Sends a real FCM HTTP v1 data-only message via Firebase Admin SDK so the Service Worker
+   * controls display consistently without duplicates.
+   * Reports server acceptance accurately as "sent" (queued by FCM), not guaranteed device delivery.
    */
   async function sendFcmHttpV1(params: {
     token: string;
@@ -858,18 +998,18 @@ You MUST respond with a valid JSON object adhering to this schema:
     highPriority?: boolean;
   }): Promise<{
     success: boolean;
-    status: "delivered" | "sent" | "failed";
+    status: "sent" | "failed";
     messageId?: string;
     detail: string;
     invalidTokenRemoved?: boolean;
   }> {
     const { token, title, body, data = {}, highPriority = true } = params;
 
-    if (!token || token.startsWith("fcm_") || token.includes("mock") || token.includes("demo")) {
+    if (!token || token.length < 20 || token.length > 512 || token.startsWith("fcm_") || token.includes("mock") || token.includes("demo")) {
       return {
         success: false,
         status: "failed",
-        detail: "Contact does not have a real browser/device FCM registration token.",
+        detail: "Contact does not have a valid browser/device FCM registration token.",
       };
     }
 
@@ -880,36 +1020,29 @@ You MUST respond with a valid JSON object adhering to this schema:
         status: "failed",
         detail:
           diagnostic ||
-          "FCM HTTP v1 backend credentials unavailable. Configure valid GOOGLE_APPLICATION_CREDENTIALS (service account JSON file path or raw JSON) or Cloud Run runtime service account IAM.",
+          "FCM HTTP v1 backend credentials unavailable. Configure valid GOOGLE_APPLICATION_CREDENTIALS or Cloud Run runtime service account IAM.",
       };
     }
 
     try {
+      const safeActionUrl = sanitizeActionUrl(data.actionUrl);
       const stringData = stringifyDataPayload({
         ...data,
+        actionUrl: safeActionUrl,
         title,
         body,
       });
 
       const messageId = await messaging.send({
         token,
-        notification: {
-          title,
-          body,
-        },
         data: stringData,
         webpush: {
           headers: {
             Urgency: highPriority ? "high" : "normal",
             TTL: highPriority ? "300" : "3600",
           },
-          notification: {
-            title,
-            body,
-            requireInteraction: highPriority,
-          },
           fcmOptions: {
-            link: stringData.actionUrl || "/",
+            link: safeActionUrl,
           },
         },
         android: {
@@ -919,9 +1052,9 @@ You MUST respond with a valid JSON object adhering to this schema:
 
       return {
         success: true,
-        status: "delivered",
+        status: "sent",
         messageId,
-        detail: `FCM HTTP v1 dispatched (${credentialSource}) — Message ID: ${messageId}`,
+        detail: `FCM HTTP v1 accepted/queued (${credentialSource}) — Message ID: ${messageId}`,
       };
     } catch (err: any) {
       const invalid = isInvalidTokenError(err);
@@ -940,22 +1073,32 @@ You MUST respond with a valid JSON object adhering to this schema:
         status: "failed",
         invalidTokenRemoved: invalid,
         detail: isAuthMissing
-          ? "FCM HTTP v1 requires valid GOOGLE_APPLICATION_CREDENTIALS or Cloud Run runtime service account with Firebase Cloud Messaging Admin permission (roles/cloudmessaging.admin)."
-          : `FCM HTTP v1 error (${err?.code || "unknown"}): ${rawMsg}`,
+          ? "FCM HTTP v1 requires valid GOOGLE_APPLICATION_CREDENTIALS or Cloud Run runtime service account with roles/cloudmessaging.admin."
+          : `FCM HTTP v1 error (${err?.code || "unknown"}).`,
       };
     }
   }
 
-  // Register / Refresh device FCM token for authenticated user
-  app.post("/api/fcm/tokens/register", requireFirebaseAuth, (req, res) => {
+  // Register / Refresh device FCM token for authenticated & verified user
+  app.post("/api/fcm/tokens/register", requireFirebaseAuth, asyncHandler(async (req, res) => {
     const authUser = (req as any).authUser as AuthenticatedUser;
     const { token, previousToken, platform = "Web Browser", userAgent = "" } = req.body || {};
 
-    if (!token || typeof token !== "string" || token.length < 20) {
-      return res.status(400).json({ success: false, error: "Valid FCM registration token required." });
+    if (!token || typeof token !== "string" || token.length < 20 || token.length > 512) {
+      return res.status(400).json({ success: false, error: "Valid FCM registration token (20-512 chars) required." });
     }
 
-    if (authUser.email) {
+    // Prevent cross-account token reuse on shared devices
+    for (const [uid, entries] of userDeviceTokens.entries()) {
+      if (uid !== authUser.uid) {
+        const cleaned = entries.filter((e) => e.token !== token);
+        if (cleaned.length !== entries.length) {
+          userDeviceTokens.set(uid, cleaned);
+        }
+      }
+    }
+
+    if (authUser.email && authUser.emailVerified) {
       emailToUidIndex.set(authUser.email.toLowerCase(), authUser.uid);
     }
 
@@ -977,38 +1120,40 @@ You MUST respond with a valid JSON object adhering to this schema:
 
     userDeviceTokens.set(authUser.uid, filtered.slice(0, 15));
 
-    serverAuditLogs.unshift({
+    pushServerAuditLog({
       id: `audit_tok_${Date.now()}`,
+      ownerUid: authUser.uid,
       timestamp: nowIso,
       eventType: "FCM_DISPATCH_ATTEMPT",
       severity: "info",
       actor: authUser.email || authUser.uid,
       channel: "fcm",
       status: "Device Token Registered",
-      detail: `Registered ${platform} FCM token (${token.slice(0, 8)}...) for ${authUser.email || authUser.uid}. Total devices: ${filtered.length}.`,
+      detail: `Registered ${String(platform).slice(0, 40)} FCM token (${token.slice(0, 8)}...) for ${authUser.email || authUser.uid}. Total devices: ${filtered.length}.`,
       isSimulation: false,
     });
 
     res.json({
       success: true,
-      registeredDevices: filtered.length,
+      registeredDevices: Math.min(filtered.length, 15),
       updatedAt: nowIso,
     });
-  });
+  }));
 
-  app.post("/api/fcm/tokens/unregister", requireFirebaseAuth, (req, res) => {
+  app.post("/api/fcm/tokens/unregister", requireFirebaseAuth, asyncHandler(async (req, res) => {
     const authUser = (req as any).authUser as AuthenticatedUser;
     const { token } = req.body || {};
     if (!token || typeof token !== "string") {
       return res.status(400).json({ success: false, error: "Missing token" });
     }
     const existing = userDeviceTokens.get(authUser.uid) || [];
-    userDeviceTokens.set(
-      authUser.uid,
-      existing.filter((e) => e.token !== token)
-    );
+    const remaining = existing.filter((e) => e.token !== token);
+    userDeviceTokens.set(authUser.uid, remaining);
+    if (remaining.length === 0 && authUser.email) {
+      emailToUidIndex.delete(authUser.email.toLowerCase());
+    }
     res.json({ success: true });
-  });
+  }));
 
   app.get("/api/fcm/tokens/list", requireFirebaseAuth, (req, res) => {
     const authUser = (req as any).authUser as AuthenticatedUser;
@@ -1055,6 +1200,10 @@ You MUST respond with a valid JSON object adhering to this schema:
   function resolveAuthorizedTokensForContact(contact: ServerCircleContact): string[] {
     const tokens = new Set<string>();
 
+    if (contact.consentGiven === false || contact.optedIntoEmergency === false) {
+      return [];
+    }
+
     if (contact.memberUid) {
       const entries = userDeviceTokens.get(contact.memberUid) || [];
       entries.forEach((e) => tokens.add(e.token));
@@ -1068,39 +1217,59 @@ You MUST respond with a valid JSON object adhering to this schema:
       }
     }
 
-    if (
-      contact.fcmToken &&
-      !contact.fcmToken.startsWith("fcm_") &&
-      !contact.fcmToken.includes("mock") &&
-      !contact.fcmToken.includes("demo")
-    ) {
-      tokens.add(contact.fcmToken);
-    }
-
     return Array.from(tokens);
   }
 
-  // Primary FCM endpoint used by CircleView / FCMService (authenticated)
-  app.post("/api/notifications/fcm", requireFirebaseAuth, async (req, res) => {
+  function findAuthorizedCircleContact(
+    callerUid: string,
+    target: { memberUid?: string; contactEmail?: string }
+  ): ServerCircleContact | null {
+    const monitor = checkInMonitors.get(callerUid);
+    if (!monitor) return null;
+    return (
+      monitor.contacts.find((c) => {
+        if (c.consentGiven === false || c.optedIntoEmergency === false) return false;
+        if (target.memberUid && c.memberUid && c.memberUid === target.memberUid) return true;
+        if (target.contactEmail && c.email && c.email.toLowerCase() === target.contactEmail.toLowerCase()) return true;
+        return false;
+      }) || null
+    );
+  }
+
+  // Primary FCM endpoint used by CircleView / FCMService (authenticated + circle-authorized only)
+  app.post("/api/notifications/fcm", requireFirebaseAuth, asyncHandler(async (req, res) => {
     const authUser = (req as any).authUser as AuthenticatedUser;
-    const { token, contactEmail, memberUid, payload, isSimulation } = req.body || {};
+    const { contactEmail, memberUid, payload, isSimulation } = req.body || {};
 
     if (!payload || !payload.title) {
       return res.status(400).json({ success: false, message: "Missing notification payload." });
     }
 
     const candidateTokens = new Set<string>();
-    if (token && typeof token === "string" && !token.startsWith("fcm_")) {
-      candidateTokens.add(token);
-    }
-    if (memberUid && typeof memberUid === "string") {
-      (userDeviceTokens.get(memberUid) || []).forEach((e) => candidateTokens.add(e.token));
-    }
-    if (contactEmail && typeof contactEmail === "string") {
-      const targetUid = emailToUidIndex.get(contactEmail.toLowerCase());
-      if (targetUid) {
-        (userDeviceTokens.get(targetUid) || []).forEach((e) => candidateTokens.add(e.token));
+
+    // Allow self-notifications or strictly verified consenting Safety Circle recipients
+    const isSelfTarget =
+      (memberUid && memberUid === authUser.uid) ||
+      (contactEmail && authUser.email && String(contactEmail).toLowerCase() === authUser.email.toLowerCase());
+
+    if (isSelfTarget) {
+      (userDeviceTokens.get(authUser.uid) || []).forEach((e) => candidateTokens.add(e.token));
+    } else {
+      const authorizedContact = findAuthorizedCircleContact(authUser.uid, {
+        memberUid: typeof memberUid === "string" ? memberUid : undefined,
+        contactEmail: typeof contactEmail === "string" ? contactEmail : undefined,
+      });
+
+      if (!authorizedContact) {
+        return res.status(403).json({
+          success: false,
+          status: "Forbidden",
+          isSimulation: false,
+          message: "Recipient must be a consenting member of your Safety Circle before push alerts can be sent.",
+        });
       }
+
+      resolveAuthorizedTokensForContact(authorizedContact).forEach((t) => candidateTokens.add(t));
     }
 
     if (candidateTokens.size === 0) {
@@ -1112,17 +1281,18 @@ You MUST respond with a valid JSON object adhering to this schema:
       });
     }
 
-    let deliveredCount = 0;
+    let queuedCount = 0;
     let lastDetail = "";
     let lastMessageId = "";
 
     for (const targetToken of candidateTokens) {
       const r = await sendFcmHttpV1({
         token: targetToken,
-        title: String(payload.title),
-        body: String(payload.body || ""),
+        title: String(payload.title).slice(0, 140),
+        body: String(payload.body || "").slice(0, 500),
         data: {
-          ...(payload.data || {}),
+          ...(payload.data && typeof payload.data === "object" ? payload.data : {}),
+          actionUrl: sanitizeActionUrl(payload.data?.actionUrl),
           senderUid: authUser.uid,
           category: payload.data?.category || "emergency_sos",
         },
@@ -1130,19 +1300,19 @@ You MUST respond with a valid JSON object adhering to this schema:
       });
       lastDetail = r.detail;
       if (r.success) {
-        deliveredCount++;
+        queuedCount++;
         if (r.messageId) lastMessageId = r.messageId;
       }
     }
 
-    if (deliveredCount > 0) {
+    if (queuedCount > 0) {
       return res.json({
         success: true,
-        status: "FCM Delivered",
+        status: "FCM Queued",
         messageId: lastMessageId,
-        deliveredDevices: deliveredCount,
+        deliveredDevices: queuedCount,
         isSimulation: Boolean(isSimulation),
-        detail: `Delivered via FCM HTTP v1 to ${deliveredCount} registered device(s).`,
+        detail: `Accepted by FCM HTTP v1 for ${queuedCount} registered device(s). Device display depends on connectivity.`,
       });
     }
 
@@ -1150,12 +1320,19 @@ You MUST respond with a valid JSON object adhering to this schema:
       success: false,
       status: "Delivery Failed",
       isSimulation: false,
-      message: lastDetail || "FCM HTTP v1 delivery failed.",
+      message: lastDetail || "FCM HTTP v1 dispatch failed.",
     });
-  });
+  }));
 
-  // Development FCM Testing Endpoint (Foreground, Background, Closed Browser, SOS, Missed Check-in, Invalid Token)
-  app.post("/api/fcm/test", requireFirebaseAuth, async (req, res) => {
+  // Development FCM Testing Endpoint (Disabled in production unless ENABLE_FCM_TEST_ENDPOINT=true)
+  app.post("/api/fcm/test", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    if (isProductionEnv() && process.env.ENABLE_FCM_TEST_ENDPOINT !== "true") {
+      return res.status(403).json({
+        success: false,
+        error: "FCM test endpoint is disabled in production.",
+      });
+    }
+
     const authUser = (req as any).authUser as AuthenticatedUser;
     const {
       mode = "self",
@@ -1163,7 +1340,6 @@ You MUST respond with a valid JSON object adhering to this schema:
       delayMs = 0,
       title,
       body,
-      contacts = [],
     } = req.body || {};
 
     const clampedDelay = Math.min(Math.max(Number(delayMs) || 0, 0), 10000);
@@ -1190,15 +1366,16 @@ You MUST respond with a valid JSON object adhering to this schema:
         data: { category: "general", isTest: "true" },
       });
 
-      // Even if Firebase Messaging creds aren't configured, demonstrate token validation cleanup safely
       if (!result.invalidTokenRemoved) {
-        removeInvalidTokenEverywhere(fakeInvalidToken);
+        // Remove synthetic test token cleanly without claiming FCM detected it
+        const cur = userDeviceTokens.get(authUser.uid) || [];
+        userDeviceTokens.set(authUser.uid, cur.filter((e) => e.token !== fakeInvalidToken));
       }
 
       return res.json({
-        success: true,
+        success: Boolean(result.invalidTokenRemoved),
         mode: "invalid_token",
-        invalidTokenDetectedAndPruned: true,
+        invalidTokenDetectedAndPruned: Boolean(result.invalidTokenRemoved),
         fcmResponse: result,
       });
     }
@@ -1206,10 +1383,8 @@ You MUST respond with a valid JSON object adhering to this schema:
     const executeDispatch = async () => {
       if (mode === "sos_circle" || mode === "missed_checkin") {
         const monitor = checkInMonitors.get(authUser.uid);
-        const circleContacts: ServerCircleContact[] =
-          Array.isArray(contacts) && contacts.length > 0
-            ? contacts
-            : monitor?.contacts || [];
+        // Only ever dispatch to contacts registered inside the caller's own server-side circle
+        const circleContacts: ServerCircleContact[] = monitor?.contacts || [];
 
         const eligible = circleContacts.filter(
           (c) => c.consentGiven !== false && c.optedIntoEmergency !== false
@@ -1342,13 +1517,34 @@ You MUST respond with a valid JSON object adhering to this schema:
 
     const result = await executeDispatch();
     res.json(result);
-  });
+  }));
 
   // SECONDARY: Optional Generic SMS Gateway Fallback (NO Twilio / NO WhatsApp)
-  app.post("/api/notifications/sms", async (req, res) => {
+  app.post("/api/notifications/sms", requireFirebaseAuth, smsRateLimiter, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
     const { phone, message } = req.body || {};
-    if (!phone || !message) {
-      return res.status(400).json({ success: false, message: "Missing phone or message" });
+    if (!phone || !message || typeof message !== "string" || message.length > 600) {
+      return res.status(400).json({ success: false, message: "Valid phone and message (max 600 chars) are required." });
+    }
+    if (!isValidE164Phone(phone)) {
+      return res.status(400).json({ success: false, message: "Phone number must be in valid E.164 international format (e.g. +919876543210)." });
+    }
+
+    const normalizedPhone = phone.replace(/[\s\-()]/g, "");
+    const monitor = checkInMonitors.get(authUser.uid);
+    const isCircleMember = monitor?.contacts.some(
+      (c) =>
+        c.consentGiven !== false &&
+        c.optedIntoEmergency !== false &&
+        typeof c.phone === "string" &&
+        c.phone.replace(/[\s\-()]/g, "") === normalizedPhone
+    );
+    if (!isCircleMember) {
+      return res.status(403).json({
+        success: false,
+        status: "Forbidden",
+        message: "SMS gateway dispatch is restricted to consenting members of your Safety Circle.",
+      });
     }
 
     const smsGatewayKey = (process.env.SMS_GATEWAY_API_KEY || "").trim();
@@ -1362,7 +1558,7 @@ You MUST respond with a valid JSON object adhering to this schema:
             Authorization: `Bearer ${smsGatewayKey}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ to: phone, message }),
+          body: JSON.stringify({ to: normalizedPhone, message: message.trim() }),
         });
         if (response.ok) {
           return res.json({
@@ -1372,77 +1568,97 @@ You MUST respond with a valid JSON object adhering to this schema:
             detail: "SMS transmitted to cellular gateway queue for delivery.",
           });
         }
-      } catch (err: any) {
-        return res.json({
+        return res.status(502).json({
           success: false,
           status: "Delivery Failed",
           isSimulation: false,
-          message: `SMS gateway error: ${err.message}`,
+          message: `SMS gateway rejected request (HTTP ${response.status}).`,
+        });
+      } catch (err: any) {
+        console.error("[SMS Gateway Error]", err?.message || err);
+        return res.status(502).json({
+          success: false,
+          status: "Delivery Failed",
+          isSimulation: false,
+          message: "SMS gateway request failed. Use direct device SMS instead.",
         });
       }
     }
 
-    return res.json({
+    return res.status(501).json({
       success: false,
       status: "Delivery Failed",
       isSimulation: false,
-      message: "SMS Gateway not configured. Primary alerts are delivered via Firebase Cloud Messaging (FCM).",
+      message: "SMS Gateway not configured. Use direct device SMS or Firebase Cloud Messaging (FCM).",
     });
-  });
+  }));
 
-  // SECONDARY: Universal Email Fallback Dispatch Endpoint
-  app.post("/api/notifications/email", async (req, res) => {
+  // SECONDARY: Universal Email Fallback Dispatch Endpoint (never fakes delivery)
+  app.post("/api/notifications/email", requireFirebaseAuth, smsRateLimiter, asyncHandler(async (req, res) => {
     const { to } = req.body || {};
-    if (!to) {
-      return res.status(400).json({ success: false, message: "Missing recipient email" });
+    if (!isValidEmail(to)) {
+      return res.status(400).json({ success: false, message: "Valid recipient email address is required." });
     }
-    const smtpHost = process.env.SMTP_HOST;
-    if (smtpHost) {
-      return res.json({
-        success: true,
-        status: "Email Sent",
-        isSimulation: false,
-        detail: `Email alert transmitted via SMTP server (${smtpHost}) to ${to}.`,
-      });
-    }
-    return res.json({
+    return res.status(501).json({
       success: false,
       status: "Delivery Failed",
       isSimulation: false,
-      message: "SMTP not configured; use FCM Push or manual email client.",
+      message: "Automated server-side email sending is not yet enabled (SMTP transport not implemented). Use your device email client or FCM Push instead.",
     });
-  });
+  }));
 
-  // CHECK-IN: Record Daily Safety Check-In (resets thresholds and alerts)
-  app.post("/api/checkin/record", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const userId = authUser?.uid || "local_default";
+  // CHECK-IN: Record Daily Safety Check-In (authenticated, validated ISO date, no shared local_default bucket)
+  app.post("/api/checkin/record", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const userId = authUser.uid;
     const { lastCheckInTimestamp, thresholdDays, isSimulation, userName, lastKnownLocation } = req.body || {};
 
-    if (authUser?.email) {
+    if (isSimulation === true) {
+      return res.status(400).json({
+        success: false,
+        error: "Simulated check-ins cannot be synced into the live escalation daemon.",
+      });
+    }
+
+    const parsedTimestamp = lastCheckInTimestamp
+      ? parseValidIsoTimestamp(lastCheckInTimestamp)
+      : new Date().toISOString();
+
+    if (!parsedTimestamp) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid lastCheckInTimestamp format. Expected a valid ISO-8601 timestamp.",
+      });
+    }
+
+    if (authUser.email && authUser.emailVerified) {
       emailToUidIndex.set(authUser.email.toLowerCase(), authUser.uid);
     }
 
     const existing = checkInMonitors.get(userId);
     const monitor: ServerCheckInMonitor = existing || {
       userId,
-      userEmail: authUser?.email,
-      userName: userName || authUser?.name || "ENDLIF Guardian",
-      lastCheckInTimestamp: lastCheckInTimestamp || new Date().toISOString(),
-      thresholdDays: thresholdDays || 2,
+      userEmail: authUser.email,
+      userName: String(userName || authUser.name || "ENDLIF User").slice(0, 120),
+      lastCheckInTimestamp: parsedTimestamp,
+      thresholdDays: thresholdDays === 3 || thresholdDays === 7 ? thresholdDays : 2,
       contacts: [],
-      lastKnownLocation: lastKnownLocation || "",
+      lastKnownLocation: typeof lastKnownLocation === "string" ? lastKnownLocation.slice(0, 300) : "",
       activeAlert: null,
-      isSimulation: Boolean(isSimulation),
+      isSimulation: false,
     };
 
-    monitor.lastCheckInTimestamp = lastCheckInTimestamp || new Date().toISOString();
+    monitor.lastCheckInTimestamp = parsedTimestamp;
     if (thresholdDays === 2 || thresholdDays === 3 || thresholdDays === 7) {
       monitor.thresholdDays = thresholdDays;
     }
-    if (userName) monitor.userName = String(userName).slice(0, 120);
-    if (lastKnownLocation) monitor.lastKnownLocation = String(lastKnownLocation).slice(0, 300);
-    monitor.isSimulation = Boolean(isSimulation);
+    if (typeof userName === "string" && userName.trim()) {
+      monitor.userName = userName.trim().slice(0, 120);
+    }
+    if (typeof lastKnownLocation === "string") {
+      monitor.lastKnownLocation = lastKnownLocation.slice(0, 300);
+    }
+    monitor.isSimulation = false;
     monitor.activeAlert = null;
     monitor.alertDispatchedAt = undefined;
     monitor.lastAlertedCycleKey = undefined;
@@ -1455,18 +1671,22 @@ You MUST respond with a valid JSON object adhering to this schema:
       message: "Daily check-in recorded successfully on server.",
       serverTime: new Date().toISOString(),
     });
-  });
+  }));
 
   // CHECK-IN: Sync Safety Circle contacts for authenticated user
-  app.post("/api/checkin/circle", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const userId = authUser?.uid || "local_default";
+  app.post("/api/checkin/circle", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const userId = authUser.uid;
     const { contacts, userName } = req.body || {};
+
+    if (!Array.isArray(contacts)) {
+      return res.status(400).json({ success: false, error: "contacts array is required." });
+    }
 
     const existing = checkInMonitors.get(userId) || {
       userId,
-      userEmail: authUser?.email,
-      userName: userName || authUser?.name || "ENDLIF Guardian",
+      userEmail: authUser.email,
+      userName: String(userName || authUser.name || "ENDLIF User").slice(0, 120),
       lastCheckInTimestamp: new Date().toISOString(),
       thresholdDays: 2 as const,
       contacts: [],
@@ -1475,22 +1695,29 @@ You MUST respond with a valid JSON object adhering to this schema:
       isSimulation: false,
     };
 
-    if (Array.isArray(contacts)) {
-      existing.contacts = contacts.slice(0, 20);
-    }
+    existing.contacts = contacts.slice(0, 20).map((c: any) => ({
+      id: String(c?.id || "").slice(0, 80),
+      name: String(c?.name || "Contact").slice(0, 100),
+      phone: typeof c?.phone === "string" ? c.phone.slice(0, 30) : undefined,
+      email: isValidEmail(c?.email) ? c.email.trim().toLowerCase() : undefined,
+      memberUid: typeof c?.memberUid === "string" ? c.memberUid.slice(0, 128) : undefined,
+      hasAppInstalled: Boolean(c?.hasAppInstalled),
+      optedIntoEmergency: c?.optedIntoEmergency === true,
+      consentGiven: c?.consentGiven === true,
+      role: typeof c?.role === "string" ? c.role.slice(0, 60) : undefined,
+    }));
     checkInMonitors.set(userId, existing);
 
     res.json({ success: true, count: existing.contacts.length });
-  });
+  }));
 
   // CHECK-IN: Get Server-Authoritative Check-In & Alert Status
-  app.get("/api/checkin/status", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const userId = authUser?.uid || "local_default";
-    const monitor = checkInMonitors.get(userId);
+  app.get("/api/checkin/status", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const monitor = checkInMonitors.get(authUser.uid);
     if (!monitor) {
       return res.json({
-        userId,
+        userId: authUser.uid,
         missedDays: 0,
         isThresholdExceeded: false,
         activeAlert: null,
@@ -1499,10 +1726,11 @@ You MUST respond with a valid JSON object adhering to this schema:
     }
 
     const now = Date.now();
-    const lastTime = new Date(monitor.lastCheckInTimestamp).getTime();
-    const diffMs = now - lastTime;
-    const missedDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    const isExceeded = missedDays >= monitor.thresholdDays;
+    const lastTime = Date.parse(monitor.lastCheckInTimestamp);
+    const missedDays = Number.isFinite(lastTime)
+      ? Math.max(0, Math.floor((now - lastTime) / (1000 * 60 * 60 * 24)))
+      : 0;
+    const isExceeded = Number.isFinite(lastTime) && missedDays >= monitor.thresholdDays;
 
     res.json({
       userId: monitor.userId,
@@ -1516,21 +1744,27 @@ You MUST respond with a valid JSON object adhering to this schema:
       isSimulation: monitor.isSimulation,
       guardianCount: monitor.contacts.length,
     });
-  });
+  }));
 
   // Helper to evaluate a single check-in monitor reliably & auditably without duplicates
   async function evaluateCheckInMonitor(userId: string, monitor: ServerCheckInMonitor, force = false) {
+    if (monitor.isSimulation) {
+      return { triggered: false, monitor };
+    }
     const now = Date.now();
-    const lastCheckIn = new Date(monitor.lastCheckInTimestamp).getTime();
+    const lastCheckIn = Date.parse(monitor.lastCheckInTimestamp);
+    if (!Number.isFinite(lastCheckIn)) {
+      return { triggered: false, monitor };
+    }
     const diffMs = now - lastCheckIn;
     const missedDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
     const cycleKey = `${monitor.lastCheckInTimestamp}_${monitor.thresholdDays}`;
 
-    if ((missedDays < monitor.thresholdDays && !force) || (!force && monitor.lastAlertedCycleKey === cycleKey && monitor.activeAlert)) {
+    if (!Number.isFinite(missedDays) || (missedDays < monitor.thresholdDays && !force) || (!force && monitor.lastAlertedCycleKey === cycleKey && monitor.activeAlert)) {
       return { triggered: false, monitor };
     }
 
-    const alertId = `chk_alert_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const alertId = `chk_alert_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
     const alertCreationTime = new Date().toISOString();
     const alertMessage = [
       "ENDLIF Missed Safety Check-in Alert:",
@@ -1544,13 +1778,13 @@ You MUST respond with a valid JSON object adhering to this schema:
     const sentTokens = new Set<string>();
 
     for (const guardian of monitor.contacts) {
-      if (guardian.consentGiven === false || guardian.optedIntoEmergency === false) continue;
+      if (guardian.consentGiven !== true || guardian.optedIntoEmergency !== true) continue;
 
       const tokens = resolveAuthorizedTokensForContact(guardian).filter((t) => !sentTokens.has(t));
       tokens.forEach((t) => sentTokens.add(t));
 
       if (tokens.length > 0) {
-        let delivered = 0;
+        let queued = 0;
         let lastDetail = "";
         for (const tok of tokens) {
           const fcmRes = await sendFcmHttpV1({
@@ -1568,16 +1802,16 @@ You MUST respond with a valid JSON object adhering to this schema:
             highPriority: true,
           });
           lastDetail = fcmRes.detail;
-          if (fcmRes.success) delivered++;
+          if (fcmRes.success) queued++;
         }
 
         recipientsOutcome.push({
           contactId: guardian.id,
           contactName: guardian.name,
           channel: "fcm",
-          status: delivered > 0 ? "FCM Delivered" : "Delivery Failed",
-          detail: delivered > 0 ? `Delivered via FCM HTTP v1 to ${delivered} device(s)` : lastDetail,
-          isSimulation: monitor.isSimulation,
+          status: queued > 0 ? "FCM Queued" : "Delivery Failed",
+          detail: queued > 0 ? `Queued via FCM HTTP v1 for ${queued} device(s)` : lastDetail,
+          isSimulation: false,
         });
       } else {
         recipientsOutcome.push({
@@ -1586,7 +1820,7 @@ You MUST respond with a valid JSON object adhering to this schema:
           channel: "fcm",
           status: "User Not Reachable",
           detail: "Circle member has no active FCM device token registered.",
-          isSimulation: monitor.isSimulation,
+          isSimulation: false,
         });
       }
     }
@@ -1603,28 +1837,29 @@ You MUST respond with a valid JSON object adhering to this schema:
       isLocationAvailable: Boolean(monitor.lastKnownLocation),
       message: alertMessage,
       status: "active",
-      isSimulation: monitor.isSimulation,
+      isSimulation: false,
       recipients: recipientsOutcome,
     };
     monitor.alertDispatchedAt = alertCreationTime;
     monitor.lastAlertedCycleKey = cycleKey;
 
-    serverAuditLogs.unshift({
-      id: `audit_srv_${Date.now()}`,
+    pushServerAuditLog({
+      id: `audit_srv_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
+      ownerUid: userId,
       timestamp: alertCreationTime,
       eventType: "ALERT_CREATED",
       severity: "critical",
       actor: "BackendScheduledDaemon",
       channel: "fcm",
-      status: monitor.isSimulation ? "DEVELOPMENT SIMULATION" : "Missed Check-in Alert Sent",
+      status: "Missed Check-in Alert Queued",
       detail: `Scheduled check-in escalation triggered for ${monitor.userName} (${cycleKey}). Evaluated ${recipientsOutcome.length} authorized Circle member(s).`,
-      isSimulation: monitor.isSimulation,
+      isSimulation: false,
     });
 
     return { triggered: true, monitor };
   }
 
-  app.post("/api/checkin/evaluate-now", requireFirebaseAuth, async (req, res) => {
+  app.post("/api/checkin/evaluate-now", requireFirebaseAuth, asyncHandler(async (req, res) => {
     const authUser = (req as any).authUser as AuthenticatedUser;
     const monitor = checkInMonitors.get(authUser.uid);
     if (!monitor) {
@@ -1632,33 +1867,30 @@ You MUST respond with a valid JSON object adhering to this schema:
     }
     const result = await evaluateCheckInMonitor(authUser.uid, monitor, Boolean(req.body?.force));
     res.json({ success: true, triggered: result.triggered, activeAlert: result.monitor.activeAlert });
-  });
+  }));
 
-  app.post("/api/alerts/sync", (req, res) => {
-    const alert = req.body;
-    const targetId = alert?.userId || "local_default";
-    const monitor = checkInMonitors.get(targetId);
-    if (monitor) {
-      monitor.activeAlert = alert;
-      monitor.alertDispatchedAt = alert.alertCreationTime || new Date().toISOString();
+  app.post("/api/alerts/sync", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const { alertId, status } = req.body || {};
+    const monitor = checkInMonitors.get(authUser.uid);
+    if (monitor && status === "resolved" && monitor.activeAlert && (!alertId || monitor.activeAlert.id === alertId)) {
+      monitor.activeAlert = { ...monitor.activeAlert, status: "resolved", resolvedAt: new Date().toISOString() };
     }
-    res.json({ success: true, alertId: alert?.id });
+    res.json({ success: true, alertId: alertId || monitor?.activeAlert?.id || null });
+  }));
+
+  app.get("/api/alerts/audit-logs", requireFirebaseAuth, (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const userLogs = serverAuditLogs.filter((entry) => entry.ownerUid === authUser.uid).slice(0, 100);
+    res.json({ logs: userLogs });
   });
 
-  app.get("/api/alerts/audit-logs", (req, res) => {
-    res.json({ logs: serverAuditLogs.slice(0, 100) });
-  });
-
-  app.post("/api/alerts/audit-logs", (req, res) => {
-    const entry = req.body;
-    if (entry && entry.eventType) {
-      serverAuditLogs.unshift({
-        ...entry,
-        receivedAt: new Date().toISOString(),
-      });
-      if (serverAuditLogs.length > 200) serverAuditLogs.pop();
-    }
-    res.json({ success: true });
+  app.post("/api/alerts/audit-logs", requireFirebaseAuth, (_req, res) => {
+    // Audit logs are strictly server-generated to preserve integrity
+    res.status(403).json({
+      success: false,
+      error: "Audit logs are server-authoritative and cannot be written directly by clients.",
+    });
   });
 
   // =========================================================================
@@ -1772,23 +2004,36 @@ You MUST respond with a valid JSON object adhering to this schema:
     };
   }
 
-  // 1. SOS: Primary Activation Endpoint
-  app.post("/api/sos/activate", async (req, res) => {
+  // 1. SOS: Primary Activation Endpoint (Authenticated & Verified User Only)
+  app.post("/api/sos/activate", requireFirebaseAuth, asyncHandler(async (req, res) => {
     try {
-      const authUser = await verifyBearerToken(req);
-      const userId = authUser?.uid || "local_anonymous";
-      const { userName = authUser?.name || "Adele Vance", latitude, longitude, accuracy = 10, timestamp = new Date().toISOString(), contacts = [] } = req.body || {};
+      const authUser = (req as any).authUser as AuthenticatedUser;
+      const userId = authUser.uid;
+      const { userName = authUser.name || "ENDLIF User", latitude, longitude, accuracy = null, timestamp, contacts = [] } = req.body || {};
+      const safeTimestamp = parseValidIsoTimestamp(timestamp) || new Date().toISOString();
+      const safeUserName = String(userName || authUser.name || "ENDLIF User").trim().slice(0, 120) || "ENDLIF User";
 
-      if (typeof latitude !== "number" || typeof longitude !== "number") {
-        return res.status(400).json({ success: false, error: "Valid latitude and longitude coordinates are required for Emergency SOS." });
+      const hasCoords = latitude !== undefined && latitude !== null && longitude !== undefined && longitude !== null;
+      if (hasCoords && !isValidLatLng(latitude, longitude)) {
+        return res.status(400).json({ success: false, error: "Invalid latitude or longitude coordinates." });
+      }
+      if (!hasCoords) {
+        return res.status(400).json({ success: false, error: "Real GPS coordinates are required for backend SOS incident tracking. Use direct calling (112/911) if GPS is unavailable." });
       }
 
-      if (authUser?.email) {
+      if (authUser.email && authUser.emailVerified) {
         emailToUidIndex.set(authUser.email.toLowerCase(), authUser.uid);
       }
 
-      // Rate Limiting (Max 10 per 5 min)
+      // Prune expired rate-limit entries periodically
       const now = Date.now();
+      if (sosRateLimits.size > 500) {
+        for (const [k, v] of sosRateLimits.entries()) {
+          if (now > v.resetTime) sosRateLimits.delete(k);
+        }
+      }
+
+      // Rate Limiting (Max 10 per 5 min per verified UID)
       const userRate = sosRateLimits.get(userId) || { count: 0, resetTime: now + 300000 };
       if (now > userRate.resetTime) {
         userRate.count = 0;
@@ -1806,26 +2051,27 @@ You MUST respond with a valid JSON object adhering to this schema:
       if (existingIncidentId) {
         const existing = sosIncidents.get(existingIncidentId);
         if (existing && existing.status === "active") {
-          const ageMs = now - new Date(existing.activatedAt).getTime();
-          if (ageMs < 20000) {
+          const ageMs = now - Date.parse(existing.activatedAt);
+          if (Number.isFinite(ageMs) && ageMs < 20000) {
             return res.json({ success: true, incident: existing, isDuplicateReused: true });
           }
         }
       }
 
-      const randomHex = Math.random().toString(36).substring(2, 7).toUpperCase();
+      const randomHex = crypto.randomBytes(4).toString("hex").toUpperCase();
       const incidentId = `INC-${new Date().getFullYear()}-${randomHex}`;
       const mapsUrl = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-      const timeStr = new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const timeStr = new Date(safeTimestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const safeAccuracy = typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 ? Math.round(accuracy) : 0;
 
-      const alertMessage = `🚨 EMERGENCY SOS ALERT from ${userName}!\nImmediate assistance requested.\n📍 Live GPS Location:\n${mapsUrl}\nIncident ID: ${incidentId}\nTime: ${timeStr}`;
+      const alertMessage = `🚨 EMERGENCY SOS ALERT from ${safeUserName}!\nImmediate assistance requested.\n📍 Live GPS Location:\n${mapsUrl}\nIncident ID: ${incidentId}\nTime: ${timeStr}`;
 
       const initialLocation = {
         latitude,
         longitude,
-        accuracy: Math.round(accuracy),
+        accuracy: safeAccuracy,
         mapsUrl,
-        timestamp,
+        timestamp: safeTimestamp,
       };
 
       const authorizedUids = new Set<string>();
@@ -1833,85 +2079,79 @@ You MUST respond with a valid JSON object adhering to this schema:
       const notifications: BackendSosIncident["notifications"] = [];
       const dispatchedTokens = new Set<string>();
 
-      const safeContacts = Array.isArray(contacts) ? contacts.slice(0, 20) : [];
+      // Prefer the caller's registered server-side Safety Circle contacts; only intersect with consent === true
+      const monitor = checkInMonitors.get(userId);
+      const serverCircle = monitor?.contacts || [];
+      const rawContacts = serverCircle.length > 0 ? serverCircle : (Array.isArray(contacts) ? contacts.slice(0, 20) : []);
 
-      for (const contact of safeContacts) {
-        if (contact.consentGiven === false || contact.optedIntoEmergency === false) {
+      for (const contact of rawContacts) {
+        if (contact.consentGiven !== true || contact.optedIntoEmergency !== true) {
           continue;
         }
 
         if (contact.memberUid) authorizedUids.add(String(contact.memberUid));
-        if (contact.email) {
-          const emailLower = String(contact.email).trim().toLowerCase();
+        if (isValidEmail(contact.email)) {
+          const emailLower = contact.email.trim().toLowerCase();
           authorizedEmails.add(emailLower);
           const resolvedUid = emailToUidIndex.get(emailLower);
           if (resolvedUid) authorizedUids.add(resolvedUid);
         }
 
         const contactChannels: BackendSosIncident["notifications"][0]["channels"] = {};
-        let hasDelivered = false;
         let hasSent = false;
 
-        if (!authUser) {
+        const targetTokens = resolveAuthorizedTokensForContact(contact).filter((t) => !dispatchedTokens.has(t));
+        targetTokens.forEach((t) => dispatchedTokens.add(t));
+
+        if (targetTokens.length === 0) {
           contactChannels.fcm = {
             status: "failed",
-            detail: "Sign in with Google to authorize and dispatch real FCM push notifications to your Safety Circle.",
+            detail: "Recipient has no registered FCM device token yet (must sign in and enable Push on their device).",
             timestamp: new Date().toISOString(),
           };
         } else {
-          const targetTokens = resolveAuthorizedTokensForContact(contact).filter((t) => !dispatchedTokens.has(t));
-          targetTokens.forEach((t) => dispatchedTokens.add(t));
+          let successCount = 0;
+          let lastMsgId = "";
+          let lastDetail = "";
 
-          if (targetTokens.length === 0) {
-            contactChannels.fcm = {
-              status: "failed",
-              detail: "Recipient has no registered FCM device token yet (must sign in and enable Push on their device).",
-              timestamp: new Date().toISOString(),
-            };
-          } else {
-            let successCount = 0;
-            let lastMsgId = "";
-            let lastDetail = "";
-
-            for (const tok of targetTokens) {
-              const fcmRes = await sendFcmHttpV1({
-                token: tok,
-                title: `🚨 EMERGENCY SOS from ${userName}`,
-                body: `Immediate assistance needed! Tap to open live GPS coordinates (${mapsUrl}).`,
-                data: {
-                  incidentId,
-                  category: "emergency_sos",
-                  actionScreen: "sos",
-                  senderName: userName,
-                  latitude: String(latitude),
-                  longitude: String(longitude),
-                  mapsUrl,
-                  type: "SOS_EMERGENCY",
-                  dedupKey: `sos_${incidentId}`,
-                },
-                highPriority: true,
-              });
-              lastDetail = fcmRes.detail;
-              if (fcmRes.success) {
-                successCount++;
-                if (fcmRes.messageId) lastMsgId = fcmRes.messageId;
-              }
+          for (const tok of targetTokens) {
+            const fcmRes = await sendFcmHttpV1({
+              token: tok,
+              title: `🚨 EMERGENCY SOS from ${safeUserName}`,
+              body: `Immediate assistance needed! Tap to open live GPS coordinates (${mapsUrl}).`,
+              data: {
+                incidentId,
+                category: "emergency_sos",
+                actionScreen: "sos",
+                senderName: safeUserName,
+                latitude: String(latitude),
+                longitude: String(longitude),
+                mapsUrl,
+                type: "SOS_EMERGENCY",
+                dedupKey: `sos_${incidentId}`,
+              },
+              highPriority: true,
+            });
+            lastDetail = fcmRes.detail;
+            if (fcmRes.success) {
+              successCount++;
+              if (fcmRes.messageId) lastMsgId = fcmRes.messageId;
             }
-
-            contactChannels.fcm = {
-              status: successCount > 0 ? "delivered" : "failed",
-              detail: successCount > 0 ? `FCM HTTP v1 delivered to ${successCount} device(s)` : lastDetail,
-              messageId: lastMsgId || undefined,
-              deliveredDevices: successCount,
-              timestamp: new Date().toISOString(),
-            };
-
-            if (successCount > 0) hasDelivered = true;
           }
+
+          contactChannels.fcm = {
+            status: successCount > 0 ? "sent" : "failed",
+            detail: successCount > 0 ? `FCM HTTP v1 queued for ${successCount} device(s)` : lastDetail,
+            messageId: lastMsgId || undefined,
+            deliveredDevices: successCount,
+            timestamp: new Date().toISOString(),
+          };
+
+          if (successCount > 0) hasSent = true;
         }
 
-        // Optional generic SMS gateway fallback only if explicitly configured
-        if (!hasDelivered && contact.phone && process.env.SMS_GATEWAY_URL) {
+        // Trigger SMS fallback concurrently if gateway is configured and recipient has valid E.164 phone
+        if (contact.phone && isValidE164Phone(contact.phone) && process.env.SMS_GATEWAY_URL) {
           const smsResult = await sendSosSmsFallback(contact.phone, alertMessage);
           contactChannels.sms = {
             status: smsResult.status,
@@ -1921,11 +2161,11 @@ You MUST respond with a valid JSON object adhering to this schema:
           if (smsResult.status === "sent") hasSent = true;
         }
 
-        const overallStatus = hasDelivered ? "delivered" : hasSent ? "sent" : "failed";
+        const overallStatus = hasSent ? "sent" : "failed";
 
         notifications.push({
-          contactId: contact.id,
-          contactName: contact.name,
+          contactId: String(contact.id || ""),
+          contactName: String(contact.name || "Contact"),
           contactPhone: contact.phone,
           contactEmail: contact.email,
           memberUid: contact.memberUid,
@@ -1939,15 +2179,15 @@ You MUST respond with a valid JSON object adhering to this schema:
       const newIncident: BackendSosIncident = {
         id: incidentId,
         userId,
-        userEmail: authUser?.email,
-        userName,
+        userEmail: authUser.email,
+        userName: safeUserName,
         status: "active",
-        activatedAt: timestamp,
+        activatedAt: safeTimestamp,
         authorizedUids: Array.from(authorizedUids),
         authorizedEmails: Array.from(authorizedEmails),
         initialLocation,
         currentLocation: initialLocation,
-        locationHistory: [{ latitude, longitude, accuracy, timestamp }],
+        locationHistory: [{ latitude, longitude, accuracy: safeAccuracy, timestamp: safeTimestamp }],
         notifications,
         alertMessage,
       };
@@ -1955,33 +2195,34 @@ You MUST respond with a valid JSON object adhering to this schema:
       sosIncidents.set(incidentId, newIncident);
       userActiveSos.set(userId, incidentId);
 
-      serverAuditLogs.unshift({
-        id: `audit_sos_${Date.now()}`,
+      pushServerAuditLog({
+        id: `audit_sos_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
+        ownerUid: userId,
         timestamp: new Date().toISOString(),
         eventType: "ALERT_CREATED",
         severity: "critical",
-        actor: userName,
+        actor: safeUserName,
         channel: "fcm",
         status: "EMERGENCY SOS ACTIVE",
-        detail: `Emergency SOS ${incidentId} activated at (${latitude.toFixed(4)}, ${longitude.toFixed(4)}). Processed ${notifications.length} Safety Circle members via FCM.`,
+        detail: `Emergency SOS ${incidentId} activated at (${latitude.toFixed(4)}, ${longitude.toFixed(4)}). Processed ${notifications.length} consenting Safety Circle members.`,
         isSimulation: false,
       });
 
       res.status(201).json({ success: true, incident: newIncident });
     } catch (err: any) {
-      console.error("[SOS] Activation error:", err);
-      res.status(500).json({ success: false, error: err.message || "Failed to activate emergency SOS." });
+      console.error("[SOS] Activation error:", err?.message || err);
+      res.status(500).json({ success: false, error: "Failed to activate emergency SOS. Please call local emergency services directly." });
     }
-  });
+  }));
 
-  // 2. SOS: Continuous Location Stream (Owner only)
-  app.post("/api/sos/location", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const callerUid = authUser?.uid || "local_anonymous";
-    const { incidentId, latitude, longitude, accuracy = 10, timestamp = new Date().toISOString() } = req.body || {};
+  // 2. SOS: Continuous Location Stream (Verified owner only)
+  app.post("/api/sos/location", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const callerUid = authUser.uid;
+    const { incidentId, latitude, longitude, accuracy = 0, timestamp } = req.body || {};
 
-    if (!incidentId || typeof latitude !== "number" || typeof longitude !== "number") {
-      return res.status(400).json({ success: false, error: "Missing incidentId or coordinates" });
+    if (!incidentId || typeof incidentId !== "string" || !isValidLatLng(latitude, longitude)) {
+      return res.status(400).json({ success: false, error: "Valid incidentId and GPS coordinates are required." });
     }
 
     const incident = sosIncidents.get(incidentId);
@@ -1997,30 +2238,32 @@ You MUST respond with a valid JSON object adhering to this schema:
       return res.status(400).json({ success: false, error: `Incident is already ${incident.status}` });
     }
 
+    const safeTimestamp = parseValidIsoTimestamp(timestamp) || new Date().toISOString();
+    const safeAccuracy = typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 ? Math.round(accuracy) : 0;
     const mapsUrl = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
     const updatedLocation = {
       latitude,
       longitude,
-      accuracy: Math.round(accuracy),
+      accuracy: safeAccuracy,
       mapsUrl,
-      timestamp,
+      timestamp: safeTimestamp,
     };
 
     incident.currentLocation = updatedLocation;
-    incident.locationHistory.push({ latitude, longitude, accuracy: Math.round(accuracy), timestamp });
+    incident.locationHistory.push({ latitude, longitude, accuracy: safeAccuracy, timestamp: safeTimestamp });
     if (incident.locationHistory.length > 50) {
       incident.locationHistory.shift();
     }
 
     res.json({ success: true, location: updatedLocation });
-  });
+  }));
 
-  // 3. SOS: Cancellation & Safe Resolution (Owner only)
-  app.post("/api/sos/cancel", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const callerUid = authUser?.uid || "local_anonymous";
+  // 3. SOS: Cancellation & Safe Resolution (Verified owner only)
+  app.post("/api/sos/cancel", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const callerUid = authUser.uid;
     const { incidentId, reason = "User confirmed safe" } = req.body || {};
-    if (!incidentId) {
+    if (!incidentId || typeof incidentId !== "string") {
       return res.status(400).json({ success: false, error: "Missing incidentId" });
     }
 
@@ -2038,18 +2281,21 @@ You MUST respond with a valid JSON object adhering to this schema:
     userActiveSos.delete(incident.userId);
 
     // Send FCM Safe Resolution push to authorized Circle members who received SOS
-    if (authUser) {
-      const notifiedTokens = new Set<string>();
-      for (const notif of incident.notifications) {
-        const tokens = resolveAuthorizedTokensForContact({
-          id: notif.contactId,
-          name: notif.contactName,
-          email: notif.contactEmail,
-          memberUid: notif.memberUid,
-        });
-        for (const tok of tokens) {
-          if (notifiedTokens.has(tok)) continue;
-          notifiedTokens.add(tok);
+    const notifiedTokens = new Set<string>();
+    const resolutionPushes: Promise<any>[] = [];
+    for (const notif of incident.notifications) {
+      const tokens = resolveAuthorizedTokensForContact({
+        id: notif.contactId,
+        name: notif.contactName,
+        email: notif.contactEmail,
+        memberUid: notif.memberUid,
+        consentGiven: true,
+        optedIntoEmergency: true,
+      });
+      for (const tok of tokens) {
+        if (notifiedTokens.has(tok)) continue;
+        notifiedTokens.add(tok);
+        resolutionPushes.push(
           sendFcmHttpV1({
             token: tok,
             title: `✅ SOS Resolved: ${incident.userName} is Safe`,
@@ -2062,30 +2308,34 @@ You MUST respond with a valid JSON object adhering to this schema:
               dedupKey: `sos_cancel_${incident.id}`,
             },
             highPriority: false,
-          }).catch(() => {});
-        }
+          }).catch((err) => {
+            console.warn("[SOS Cancel] Safe-resolution push failed:", err?.message || err);
+          })
+        );
       }
     }
+    await Promise.allSettled(resolutionPushes);
 
-    serverAuditLogs.unshift({
-      id: `audit_cancel_${Date.now()}`,
+    pushServerAuditLog({
+      id: `audit_cancel_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
+      ownerUid: callerUid,
       timestamp: new Date().toISOString(),
       eventType: "ALERT_CREATED",
       severity: "info",
       actor: incident.userName,
       channel: "fcm",
       status: "SOS CANCELLED",
-      detail: `Emergency SOS ${incident.id} cancelled. Reason: ${reason}`,
+      detail: `Emergency SOS ${incident.id} cancelled. Reason: ${String(reason).slice(0, 200)}`,
       isSimulation: false,
     });
 
     res.json({ success: true, incident });
-  });
+  }));
 
-  // 4. SOS: Retry Notification for Contact (Owner only)
-  app.post("/api/sos/retry-notification", async (req, res) => {
-    const authUser = await verifyBearerToken(req);
-    const callerUid = authUser?.uid || "local_anonymous";
+  // 4. SOS: Retry Notification for Contact (Verified owner only)
+  app.post("/api/sos/retry-notification", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const callerUid = authUser.uid;
     const { incidentId, contactId } = req.body || {};
     if (!incidentId || !contactId) {
       return res.status(400).json({ success: false, error: "Missing incidentId or contactId" });
@@ -2105,69 +2355,63 @@ You MUST respond with a valid JSON object adhering to this schema:
     }
 
     contactNotif.overallStatus = "pending";
-    let hasDelivered = false;
+    let hasSent = false;
 
-    if (!authUser) {
+    const tokens = resolveAuthorizedTokensForContact({
+      id: contactNotif.contactId,
+      name: contactNotif.contactName,
+      email: contactNotif.contactEmail,
+      memberUid: contactNotif.memberUid,
+      consentGiven: true,
+      optedIntoEmergency: true,
+    });
+
+    if (tokens.length === 0) {
       contactNotif.channels.fcm = {
         status: "failed",
-        detail: "Sign in with Google to dispatch FCM notifications.",
+        detail: "No registered FCM device token found for this Circle member.",
         timestamp: new Date().toISOString(),
       };
     } else {
-      const tokens = resolveAuthorizedTokensForContact({
-        id: contactNotif.contactId,
-        name: contactNotif.contactName,
-        email: contactNotif.contactEmail,
-        memberUid: contactNotif.memberUid,
-      });
-
-      if (tokens.length === 0) {
-        contactNotif.channels.fcm = {
-          status: "failed",
-          detail: "No registered FCM device token found for this Circle member.",
-          timestamp: new Date().toISOString(),
-        };
-      } else {
-        let ok = 0;
-        let lastDetail = "";
-        let lastMsgId = "";
-        for (const tok of tokens) {
-          const r = await sendFcmHttpV1({
-            token: tok,
-            title: `🚨 EMERGENCY SOS from ${incident.userName}`,
-            body: `Immediate assistance needed! Live GPS: ${incident.currentLocation.mapsUrl}`,
-            data: {
-              incidentId: incident.id,
-              category: "emergency_sos",
-              actionScreen: "sos",
-              senderName: incident.userName,
-              mapsUrl: incident.currentLocation.mapsUrl,
-              dedupKey: `sos_retry_${incident.id}_${contactId}_${Date.now()}`,
-            },
-            highPriority: true,
-          });
-          lastDetail = r.detail;
-          if (r.success) {
-            ok++;
-            if (r.messageId) lastMsgId = r.messageId;
-          }
+      let ok = 0;
+      let lastDetail = "";
+      let lastMsgId = "";
+      for (const tok of tokens) {
+        const r = await sendFcmHttpV1({
+          token: tok,
+          title: `🚨 EMERGENCY SOS from ${incident.userName}`,
+          body: `Immediate assistance needed! Live GPS: ${incident.currentLocation.mapsUrl}`,
+          data: {
+            incidentId: incident.id,
+            category: "emergency_sos",
+            actionScreen: "sos",
+            senderName: incident.userName,
+            mapsUrl: incident.currentLocation.mapsUrl,
+            dedupKey: `sos_retry_${incident.id}_${contactId}_${Date.now()}`,
+          },
+          highPriority: true,
+        });
+        lastDetail = r.detail;
+        if (r.success) {
+          ok++;
+          if (r.messageId) lastMsgId = r.messageId;
         }
-        contactNotif.channels.fcm = {
-          status: ok > 0 ? "delivered" : "failed",
-          detail: ok > 0 ? `FCM HTTP v1 delivered to ${ok} device(s)` : lastDetail,
-          messageId: lastMsgId || undefined,
-          deliveredDevices: ok,
-          timestamp: new Date().toISOString(),
-        };
-        if (ok > 0) hasDelivered = true;
       }
+      contactNotif.channels.fcm = {
+        status: ok > 0 ? "sent" : "failed",
+        detail: ok > 0 ? `FCM HTTP v1 queued for ${ok} device(s)` : lastDetail,
+        messageId: lastMsgId || undefined,
+        deliveredDevices: ok,
+        timestamp: new Date().toISOString(),
+      };
+      if (ok > 0) hasSent = true;
     }
 
-    contactNotif.overallStatus = hasDelivered ? "delivered" : "failed";
+    contactNotif.overallStatus = hasSent ? "sent" : "failed";
     contactNotif.lastAttempt = new Date().toISOString();
 
     res.json({ success: true, notification: contactNotif });
-  });
+  }));
 
   // 5. SOS: Get Incident Details (Strictly restricted to Owner or Authorized Circle Members)
   app.get("/api/sos/incident/:incidentId", requireFirebaseAuth, (req, res) => {
@@ -2201,9 +2445,12 @@ You MUST respond with a valid JSON object adhering to this schema:
     res.json({ success: true, incident });
   });
 
+
   // Scheduled Check-In Deadline Daemon (evaluates every 60 seconds with cycle deduplication)
+  // NOTE: On multi-instance Cloud Run deployments, move this to Cloud Scheduler hitting an authenticated internal endpoint.
   setInterval(async () => {
     for (const [userId, monitor] of checkInMonitors.entries()) {
+      if (monitor.isSimulation) continue;
       try {
         await evaluateCheckInMonitor(userId, monitor, false);
       } catch (daemonErr) {
@@ -2212,548 +2459,24 @@ You MUST respond with a valid JSON object adhering to this schema:
     }
   }, 60000);
 
-  // ==========================================
-  // GUARDIAN HUB: BACKEND REPUTATION & SAFETY MOVEMENT API
-  // ==========================================
+  // Return JSON 404 for unknown API routes instead of falling through to index.html
+  app.all("/api/*", (_req, res) => {
+    res.status(404).json({ success: false, error: "API endpoint not found." });
+  });
 
-  interface GuardianTier {
-    id: string;
-    name: string;
-    minPoints: number;
-    maxPoints: number;
-    color: string;
-    glowColor: string;
-    nextUnlock: string;
-    recognition: string;
-  }
-
-  const GUARDIAN_TIERS: GuardianTier[] = [
-    { id: 'guardian', name: 'Guardian', minPoints: 0, maxPoints: 999, color: '#38bdf8', glowColor: 'rgba(56,189,248,0.4)', nextUnlock: 'Bronze Attestation & Guardian Halo Badge at 1,000 PTS', recognition: 'Registered Citizen Guardian' },
-    { id: 'bronze', name: 'Bronze Guardian', minPoints: 1000, maxPoints: 2499, color: '#f59e0b', glowColor: 'rgba(245,158,11,0.4)', nextUnlock: 'Silver Sentinel Frame & Circle Priority Beacon at 2,500 PTS', recognition: 'Attested Safety Anchor' },
-    { id: 'silver', name: 'Silver Guardian', minPoints: 2500, maxPoints: 4999, color: '#e2e8f0', glowColor: 'rgba(226,232,240,0.5)', nextUnlock: 'Gold Attestation Shield & Emergency Circle Beacon at 5,000 PTS', recognition: 'Community Sentinel Guardian' },
-    { id: 'gold', name: 'Gold Guardian', minPoints: 5000, maxPoints: 9999, color: '#eab308', glowColor: 'rgba(234,179,8,0.5)', nextUnlock: 'Guardian Elite Cyber-Aegis & Voice Dispatch Pack at 10,000 PTS', recognition: 'Distinguished Life Protector' },
-    { id: 'elite', name: 'Guardian Elite', minPoints: 10000, maxPoints: 24999, color: '#818cf8', glowColor: 'rgba(129,140,248,0.6)', nextUnlock: 'Champion Crest & Priority SOS Mesh Node at 25,000 PTS', recognition: 'Vanguard Safety Node' },
-    { id: 'champion', name: 'Guardian Champion', minPoints: 25000, maxPoints: 49999, color: '#f43f5e', glowColor: 'rgba(244,63,94,0.6)', nextUnlock: 'Legendary Infinity Aegis & Global Hall of Honor at 50,000 PTS', recognition: 'Premier Regional Shield' },
-    { id: 'legend', name: 'Guardian Legend', minPoints: 50000, maxPoints: Infinity, color: '#a855f7', glowColor: 'rgba(168,85,247,0.7)', nextUnlock: 'Eternal Guardian Accolade & Supreme Community Sentinel', recognition: 'Supreme Guardian Legend' }
-  ];
-
-  function calculateGuardianRank(pts: number) {
-    const currentTier = GUARDIAN_TIERS.slice().reverse().find(t => pts >= t.minPoints) || GUARDIAN_TIERS[0];
-    const currentIndex = GUARDIAN_TIERS.findIndex(t => t.id === currentTier.id);
-    const nextTier = currentIndex < GUARDIAN_TIERS.length - 1 ? GUARDIAN_TIERS[currentIndex + 1] : null;
-
-    if (!nextTier) {
-      return {
-        currentTier,
-        nextTier: null,
-        percentageToNext: 100,
-        pointsRemaining: 0
-      };
-    }
-
-    const range = nextTier.minPoints - currentTier.minPoints;
-    const progress = Math.max(0, pts - currentTier.minPoints);
-    const percentageToNext = Math.min(100, Math.max(0, Math.round((progress / range) * 100)));
-    const pointsRemaining = Math.max(0, nextTier.minPoints - pts);
-
-    return {
-      currentTier,
-      nextTier,
-      percentageToNext,
-      pointsRemaining
-    };
-  }
-
-  interface PointsLedgerEntry {
-    id: string;
-    timestamp: string;
-    action: string;
-    category: 'referral' | 'safety_setup' | 'contact_added' | 'retention' | 'streak_bonus' | 'fraud_blocked';
-    points: number;
-    contactAlias?: string;
-    status: 'verified' | 'flagged' | 'bonus';
-    hash: string;
-    note?: string;
-  }
-
-  // Initial Guardian In-Memory State
-  const guardianStore = {
-    guardianId: 'GD-9042',
-    name: 'Adele Vance',
-    alias: 'Sentinel-882',
-    privacyMode: 'alias' as 'alias' | 'name' | 'hidden',
-    points: 2850,
-    referralCode: 'ENDLIF-SAFE-8821',
-    referralLink: 'https://endlif.app/join/ENDLIF-SAFE-8821',
-    referralsCount: 4,
-    monthlyReferrals: 2, // 2/3 toward 3-referral streak milestone (+500 PTS)
-    trustedContactsVerified: 3,
-    checkInStreak: 7,
-    claimedStatues: ['blue_guardian'],
-    claimedRewards: ['creator_badge'],
-    fraudAttemptsBlocked: 2,
-    knownDevices: new Set<string>(['device_adele_prime']),
-    knownIps: new Set<string>(['127.0.0.1']),
-    ledger: [
-      {
-        id: 'LEDGER-08',
-        timestamp: '2026-09-03T18:40:00Z',
-        action: 'Verified Retention: 7-Day Active Safety Protocol',
-        category: 'retention' as const,
-        points: 500,
-        contactAlias: 'Elena R. (Guardian-19)',
-        status: 'verified' as const,
-        hash: '0x9a4f21b7'
-      },
-      {
-        id: 'LEDGER-07',
-        timestamp: '2026-09-02T14:15:00Z',
-        action: 'Genuine Activation: Trusted Contact Added to Circle',
-        category: 'contact_added' as const,
-        points: 300,
-        contactAlias: 'Elena R. (Guardian-19)',
-        status: 'verified' as const,
-        hash: '0x8b3e10a2'
-      },
-      {
-        id: 'LEDGER-06',
-        timestamp: '2026-09-02T11:05:00Z',
-        action: 'Genuine Activation: Safety Setup Completed & Attested',
-        category: 'safety_setup' as const,
-        points: 200,
-        contactAlias: 'Elena R. (Guardian-19)',
-        status: 'verified' as const,
-        hash: '0x7c2d099f'
-      },
-      {
-        id: 'LEDGER-05',
-        timestamp: '2026-09-02T10:30:00Z',
-        action: 'Successful Referral: Account Verified & Phone Confirmed',
-        category: 'referral' as const,
-        points: 400,
-        contactAlias: 'Elena R. (Guardian-19)',
-        status: 'verified' as const,
-        hash: '0x6e1c988e'
-      },
-      {
-        id: 'LEDGER-04',
-        timestamp: '2026-09-01T20:12:00Z',
-        action: 'Fraud Prevention: Duplicate Device Hash Rejected (Empty Download)',
-        category: 'fraud_blocked' as const,
-        points: 0,
-        contactAlias: 'Device-Spoof-Detect-22',
-        status: 'flagged' as const,
-        hash: '0x00000000',
-        note: 'Installation alone without safety verification rewards 0 points.'
-      },
-      {
-        id: 'LEDGER-03',
-        timestamp: '2026-08-28T16:20:00Z',
-        action: 'Verified Retention: 7-Day Active Safety Protocol',
-        category: 'retention' as const,
-        points: 500,
-        contactAlias: 'Marcus T. (Guardian-44)',
-        status: 'verified' as const,
-        hash: '0x5d0b877d'
-      },
-      {
-        id: 'LEDGER-02',
-        timestamp: '2026-08-22T12:00:00Z',
-        action: 'Genuine Activation: Safety Setup & Trusted Contact Added',
-        category: 'contact_added' as const,
-        points: 500,
-        contactAlias: 'Marcus T. (Guardian-44)',
-        status: 'verified' as const,
-        hash: '0x4c9a766c'
-      },
-      {
-        id: 'LEDGER-01',
-        timestamp: '2026-08-21T09:10:00Z',
-        action: 'Successful Referral: First Verified Citizen Node',
-        category: 'referral' as const,
-        points: 400,
-        contactAlias: 'Marcus T. (Guardian-44)',
-        status: 'verified' as const,
-        hash: '0x3b89655b'
-      }
-    ] as PointsLedgerEntry[]
-  };
-
-  // Helper to generate hash
-  function generateVerificationHash(str: string) {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = ((hash << 5) - hash) + str.charCodeAt(i);
-      hash |= 0;
-    }
-    return `0x${Math.abs(hash).toString(16).padStart(8, '0')}`;
-  }
-
-  // 1. GET /api/guardian/profile
-  app.get("/api/guardian/profile", (req, res) => {
-    const rankInfo = calculateGuardianRank(guardianStore.points);
-
-    // Monthly streak thresholds
-    const streakThresholds = [
-      { count: 3, bonus: 500 },
-      { count: 5, bonus: 1000 },
-      { count: 10, bonus: 2500 }
-    ];
-
-    let nextStreakMilestone = streakThresholds.find(s => guardianStore.monthlyReferrals < s.count) || null;
-    let streakProgress = nextStreakMilestone 
-      ? {
-          current: guardianStore.monthlyReferrals,
-          target: nextStreakMilestone.count,
-          bonus: nextStreakMilestone.bonus,
-          remaining: nextStreakMilestone.count - guardianStore.monthlyReferrals
-        }
-      : {
-          current: guardianStore.monthlyReferrals,
-          target: 10,
-          bonus: 2500,
-          remaining: 0
-        };
-
-    res.json({
-      success: true,
-      data: {
-        guardianId: guardianStore.guardianId,
-        name: guardianStore.name,
-        alias: guardianStore.alias,
-        privacyMode: guardianStore.privacyMode,
-        points: guardianStore.points,
-        rank: rankInfo.currentTier,
-        nextRank: rankInfo.nextTier,
-        percentageToNext: rankInfo.percentageToNext,
-        pointsRemaining: rankInfo.pointsRemaining,
-        nextUnlock: rankInfo.currentTier.nextUnlock,
-        allTiers: GUARDIAN_TIERS,
-        referralCode: guardianStore.referralCode,
-        referralLink: guardianStore.referralLink,
-        referralsCount: guardianStore.referralsCount,
-        monthlyReferrals: guardianStore.monthlyReferrals,
-        streakProgress,
-        trustedContactsVerified: guardianStore.trustedContactsVerified,
-        checkInStreak: guardianStore.checkInStreak,
-        claimedStatues: guardianStore.claimedStatues,
-        claimedRewards: guardianStore.claimedRewards,
-        fraudAttemptsBlocked: guardianStore.fraudAttemptsBlocked,
-        achievements: [
-          {
-            id: 'first_guardian',
-            title: 'First Guardian',
-            desc: 'Brought your first verified contact safely into Endlif',
-            pointsReward: 400,
-            unlocked: guardianStore.referralsCount >= 1,
-            progress: Math.min(1, guardianStore.referralsCount / 1)
-          },
-          {
-            id: 'community_builder',
-            title: 'Community Builder',
-            desc: 'Safely established 5 verified citizen safety nodes',
-            pointsReward: 1000,
-            unlocked: guardianStore.referralsCount >= 5,
-            progress: Math.min(1, guardianStore.referralsCount / 5)
-          },
-          {
-            id: 'safety_advocate',
-            title: 'Safety Advocate',
-            desc: 'Guided 10 genuine activations with safety verification',
-            pointsReward: 2500,
-            unlocked: guardianStore.referralsCount >= 10,
-            progress: Math.min(1, guardianStore.referralsCount / 10)
-          },
-          {
-            id: 'guardian_circle',
-            title: 'Guardian Circle',
-            desc: 'Verified 3+ trusted contacts inside your safety ring',
-            pointsReward: 300,
-            unlocked: guardianStore.trustedContactsVerified >= 3,
-            progress: Math.min(1, guardianStore.trustedContactsVerified / 3)
-          },
-          {
-            id: 'guardian_consistency',
-            title: 'Guardian Consistency',
-            desc: 'Maintained 7 consecutive days of verified safety check-ins',
-            pointsReward: 500,
-            unlocked: guardianStore.checkInStreak >= 7,
-            progress: Math.min(1, guardianStore.checkInStreak / 7)
-          },
-          {
-            id: 'guardian_legend',
-            title: 'Guardian Legend',
-            desc: 'Reached 50,000 verified points and supreme sentinel tier',
-            pointsReward: 10000,
-            unlocked: guardianStore.points >= 50000,
-            progress: Math.min(1, guardianStore.points / 50000)
-          }
-        ]
-      }
+  // Global error handler (prevents leaking stack traces or internal details)
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("[ENDLIF Server Error]", err?.message || err);
+    if (res.headersSent) return;
+    res.status(err?.status && Number.isInteger(err.status) ? err.status : 500).json({
+      success: false,
+      error: "An unexpected server error occurred.",
     });
   });
 
-  // 2. PUT /api/guardian/privacy
-  app.put("/api/guardian/privacy", (req, res) => {
-    const { mode } = req.body;
-    if (!['alias', 'name', 'hidden'].includes(mode)) {
-      return res.status(400).json({ success: false, message: "Invalid privacy mode. Must be 'alias', 'name', or 'hidden'." });
-    }
-    guardianStore.privacyMode = mode;
-    return res.json({ success: true, privacyMode: guardianStore.privacyMode });
-  });
-
-  // 3. POST /api/guardian/referral/invite
-  app.post("/api/guardian/referral/invite", (req, res) => {
-    const { contactName, method } = req.body;
-    const shareMessage = `I'm using Endlif to stay safe with real-time check-ins and emergency SOS. Join my trusted Guardian Circle to protect each other: ${guardianStore.referralLink}`;
-    return res.json({
-      success: true,
-      referralCode: guardianStore.referralCode,
-      referralLink: guardianStore.referralLink,
-      shareMessage,
-      action: `Invite prepared for ${contactName || 'contact'} via ${method || 'direct'}`
-    });
-  });
-
-  // 4. POST /api/guardian/referral/verify-step (Genuine Activation & Fraud Prevention)
-  app.post("/api/guardian/referral/verify-step", (req, res) => {
-    const { stepType, contactAlias, isFraudSimulation, fraudReason } = req.body;
-
-    // Fraud Detection Engine
-    if (isFraudSimulation || stepType === 'simulate_fraud') {
-      guardianStore.fraudAttemptsBlocked += 1;
-      const ledgerEntry: PointsLedgerEntry = {
-        id: `LEDGER-${Date.now().toString(36).toUpperCase()}`,
-        timestamp: new Date().toISOString(),
-        action: `Fraud Shield Neutralized: ${fraudReason || 'Suspicious duplicate device / self-referral rejected'}`,
-        category: 'fraud_blocked',
-        points: 0,
-        contactAlias: contactAlias || 'Suspicious Device Signature',
-        status: 'flagged',
-        hash: '0x00000000',
-        note: 'Endlif strictly rejects installation-only and fake accounts to preserve network trust.'
-      };
-      guardianStore.ledger.unshift(ledgerEntry);
-      return res.json({
-        success: false,
-        fraudBlocked: true,
-        message: 'Fraudulent or installation-only attempt blocked by Endlif Guardian Verification Engine. 0 Points awarded.',
-        ledgerEntry,
-        currentPoints: guardianStore.points
-      });
-    }
-
-    // Genuine Activation Steps
-    let ptsToAdd = 0;
-    let actionDesc = '';
-    let category: PointsLedgerEntry['category'] = 'referral';
-
-    switch (stepType) {
-      case 'referral_signup':
-        ptsToAdd = 400;
-        actionDesc = 'Successful Referral: Account verified & phone confirmed';
-        category = 'referral';
-        guardianStore.referralsCount += 1;
-        guardianStore.monthlyReferrals += 1;
-        break;
-      case 'safety_setup':
-        ptsToAdd = 200;
-        actionDesc = 'Safety Setup Completed: Permissions attested & SOS configured';
-        category = 'safety_setup';
-        break;
-      case 'contact_added':
-        ptsToAdd = 300;
-        actionDesc = 'Trusted Contact Added: Mutual safety ring connected';
-        category = 'contact_added';
-        guardianStore.trustedContactsVerified += 1;
-        break;
-      case 'seven_day_active':
-        ptsToAdd = 500;
-        actionDesc = 'Active for 7 Days: Sustained citizen safety readiness';
-        category = 'retention';
-        break;
-      default:
-        return res.status(400).json({ success: false, message: 'Invalid verification stepType' });
-    }
-
-    guardianStore.points += ptsToAdd;
-
-    const hash = generateVerificationHash(`${guardianStore.guardianId}-${stepType}-${Date.now()}`);
-    const ledgerEntry: PointsLedgerEntry = {
-      id: `LEDGER-${Date.now().toString(36).toUpperCase()}`,
-      timestamp: new Date().toISOString(),
-      action: actionDesc,
-      category,
-      points: ptsToAdd,
-      contactAlias: contactAlias || 'Verified Citizen',
-      status: 'verified',
-      hash
-    };
-    guardianStore.ledger.unshift(ledgerEntry);
-
-    // Check if a Monthly Streak Milestone was hit!
-    let streakBonusEntry: PointsLedgerEntry | null = null;
-    if (stepType === 'referral_signup') {
-      if (guardianStore.monthlyReferrals === 3) {
-        guardianStore.points += 500;
-        streakBonusEntry = {
-          id: `LEDGER-STREAK-3`,
-          timestamp: new Date().toISOString(),
-          action: 'Monthly Streak Milestone: 3 Genuine Activations (+500 Bonus)',
-          category: 'streak_bonus',
-          points: 500,
-          status: 'bonus',
-          hash: generateVerificationHash(`streak-3-${Date.now()}`)
-        };
-        guardianStore.ledger.unshift(streakBonusEntry);
-      } else if (guardianStore.monthlyReferrals === 5) {
-        guardianStore.points += 1000;
-        streakBonusEntry = {
-          id: `LEDGER-STREAK-5`,
-          timestamp: new Date().toISOString(),
-          action: 'Monthly Streak Milestone: 5 Genuine Activations (+1,000 Bonus)',
-          category: 'streak_bonus',
-          points: 1000,
-          status: 'bonus',
-          hash: generateVerificationHash(`streak-5-${Date.now()}`)
-        };
-        guardianStore.ledger.unshift(streakBonusEntry);
-      } else if (guardianStore.monthlyReferrals === 10) {
-        guardianStore.points += 2500;
-        streakBonusEntry = {
-          id: `LEDGER-STREAK-10`,
-          timestamp: new Date().toISOString(),
-          action: 'Monthly Streak Milestone: 10 Genuine Activations (+2,500 Bonus)',
-          category: 'streak_bonus',
-          points: 2500,
-          status: 'bonus',
-          hash: generateVerificationHash(`streak-10-${Date.now()}`)
-        };
-        guardianStore.ledger.unshift(streakBonusEntry);
-      }
-    }
-
-    const rankInfo = calculateGuardianRank(guardianStore.points);
-
-    return res.json({
-      success: true,
-      awardedPoints: ptsToAdd,
-      streakBonus: streakBonusEntry ? streakBonusEntry.points : 0,
-      newTotalPoints: guardianStore.points,
-      rank: rankInfo.currentTier,
-      percentageToNext: rankInfo.percentageToNext,
-      ledgerEntry,
-      monthlyReferrals: guardianStore.monthlyReferrals
-    });
-  });
-
-  // 5. GET /api/guardian/leaderboard
-  app.get("/api/guardian/leaderboard", (req, res) => {
-    const period = (req.query.period as string) || 'monthly';
-
-    // Top guardians database
-    const weeklyGuardians = [
-      { rank: 1, name: 'Maya Vance', alias: 'Aegis-1', privacy: 'alias', points: 6400, tier: 'Gold Guardian', color: '#eab308', activations: 12 },
-      { rank: 2, name: 'Sarah Chen', alias: 'Vanguard-09', privacy: 'alias', points: 4800, tier: 'Silver Guardian', color: '#e2e8f0', activations: 9 },
-      { rank: 3, name: 'David Park', alias: 'Sentinel-X', privacy: 'name', points: 3900, tier: 'Silver Guardian', color: '#e2e8f0', activations: 7 },
-      // User inserted according to points
-      { rank: 4, isUser: true, name: guardianStore.name, alias: guardianStore.alias, privacy: guardianStore.privacyMode, points: guardianStore.points, tier: calculateGuardianRank(guardianStore.points).currentTier.name, color: calculateGuardianRank(guardianStore.points).currentTier.color, activations: guardianStore.referralsCount },
-      { rank: 5, name: 'Liam O\'Connor', alias: 'Crest-42', privacy: 'hidden', points: 2400, tier: 'Bronze Guardian', color: '#f59e0b', activations: 5 },
-      { rank: 6, name: 'Ananya Sharma', alias: 'Dharma-7', privacy: 'name', points: 1900, tier: 'Bronze Guardian', color: '#f59e0b', activations: 4 },
-      { rank: 7, name: 'Julian Ruiz', alias: 'Echo-99', privacy: 'alias', points: 1200, tier: 'Bronze Guardian', color: '#f59e0b', activations: 2 },
-      { rank: 8, name: 'Carlos Mendez', alias: 'Shield-M', privacy: 'alias', points: 900, tier: 'Guardian', color: '#38bdf8', activations: 2 }
-    ];
-
-    const monthlyGuardians = [
-      { rank: 1, name: 'Elena Rostova', alias: 'Omega-Guard', privacy: 'alias', points: 34200, tier: 'Guardian Champion', color: '#f43f5e', activations: 58 },
-      { rank: 2, name: 'Marcus Zhao', alias: 'Titan-Beacon', privacy: 'name', points: 18900, tier: 'Guardian Elite', color: '#818cf8', activations: 34 },
-      { rank: 3, name: 'Dr. Priya Nair', alias: 'Sanctuary-1', privacy: 'name', points: 12400, tier: 'Guardian Elite', color: '#818cf8', activations: 25 },
-      { rank: 4, name: 'Kevin Miller', alias: 'Bravo-9', privacy: 'alias', points: 8800, tier: 'Gold Guardian', color: '#eab308', activations: 18 },
-      { rank: 5, name: 'Fatima Al-Sayed', alias: 'Citadel-5', privacy: 'hidden', points: 7100, tier: 'Gold Guardian', color: '#eab308', activations: 15 },
-      { rank: 6, name: 'Maya Vance', alias: 'Aegis-1', privacy: 'alias', points: 6400, tier: 'Gold Guardian', color: '#eab308', activations: 12 },
-      { rank: 7, name: 'Tariq Hassan', alias: 'Zenith-3', privacy: 'alias', points: 5200, tier: 'Gold Guardian', color: '#eab308', activations: 11 },
-      { rank: 8, name: 'Sarah Chen', alias: 'Vanguard-09', privacy: 'alias', points: 4800, tier: 'Silver Guardian', color: '#e2e8f0', activations: 9 },
-      { rank: 9, name: 'David Park', alias: 'Sentinel-X', privacy: 'name', points: 3900, tier: 'Silver Guardian', color: '#e2e8f0', activations: 7 },
-      { rank: 10, isUser: true, name: guardianStore.name, alias: guardianStore.alias, privacy: guardianStore.privacyMode, points: guardianStore.points, tier: calculateGuardianRank(guardianStore.points).currentTier.name, color: calculateGuardianRank(guardianStore.points).currentTier.color, activations: guardianStore.referralsCount }
-    ];
-
-    const list = period === 'weekly' ? weeklyGuardians : monthlyGuardians;
-    // Format based on privacy
-    const formattedList = list.map(item => {
-      let displayName = item.alias;
-      if (item.isUser) {
-        if (guardianStore.privacyMode === 'name') displayName = guardianStore.name;
-        else if (guardianStore.privacyMode === 'alias') displayName = guardianStore.alias;
-        else displayName = 'Anonymous Guardian';
-      } else {
-        if (item.privacy === 'name') displayName = item.name;
-        else if (item.privacy === 'hidden') displayName = 'Anonymous Guardian';
-      }
-      return {
-        ...item,
-        displayName
-      };
-    });
-
-    const userEntry = formattedList.find(i => i.isUser) || {
-      rank: period === 'weekly' ? 4 : 10,
-      points: guardianStore.points,
-      tier: calculateGuardianRank(guardianStore.points).currentTier.name,
-      activations: guardianStore.referralsCount
-    };
-
-    res.json({
-      success: true,
-      period,
-      userPosition: {
-        rank: userEntry.rank,
-        points: guardianStore.points,
-        tier: calculateGuardianRank(guardianStore.points).currentTier.name,
-        color: calculateGuardianRank(guardianStore.points).currentTier.color,
-        privacyMode: guardianStore.privacyMode
-      },
-      leaderboard: formattedList
-    });
-  });
-
-  // 6. GET /api/guardian/ledger
-  app.get("/api/guardian/ledger", (req, res) => {
-    res.json({
-      success: true,
-      totalVerifiedPoints: guardianStore.points,
-      fraudBlockedCount: guardianStore.fraudAttemptsBlocked,
-      ledger: guardianStore.ledger
-    });
-  });
-
-  // 7. POST /api/guardian/claim-statue
-  app.post("/api/guardian/claim-statue", (req, res) => {
-    const { statueId, reqPoints } = req.body;
-    if (guardianStore.points < reqPoints) {
-      return res.status(400).json({ success: false, message: `Insufficient points. Required: ${reqPoints}, Current: ${guardianStore.points}` });
-    }
-    if (!guardianStore.claimedStatues.includes(statueId)) {
-      guardianStore.claimedStatues.push(statueId);
-    }
-    res.json({ success: true, claimedStatues: guardianStore.claimedStatues });
-  });
-
-  // 8. POST /api/guardian/claim-reward
-  app.post("/api/guardian/claim-reward", (req, res) => {
-    const { rewardId, cost } = req.body;
-    if (guardianStore.points < cost) {
-      return res.status(400).json({ success: false, message: `Insufficient verified points. Cost: ${cost} PTS, You have: ${guardianStore.points} PTS` });
-    }
-    if (!guardianStore.claimedRewards.includes(rewardId)) {
-      guardianStore.claimedRewards.push(rewardId);
-    }
-    guardianStore.points -= cost;
-    res.json({ success: true, claimedRewards: guardianStore.claimedRewards, remainingPoints: guardianStore.points });
-  });
-
-  // Vite middleware for development
+  // Vite middleware for development (dynamically imported so production does not require Vite)
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -2762,13 +2485,13 @@ You MUST respond with a valid JSON object adhering to this schema:
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.get("*", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    console.log(`ENDLIF server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

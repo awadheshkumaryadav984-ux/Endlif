@@ -78,14 +78,14 @@ export class SafetyCircleManager {
       status: contact.status || 'Active',
       avatar: contact.avatar || '',
       online: contact.online ?? true,
-      phone: phoneValidation.isValid ? phoneValidation.e164 : contact.phone || '',
+      phone: phoneValidation.isValid ? phoneValidation.e164 : '',
       email: contact.email ? contact.email.trim().toLowerCase() : undefined,
       memberUid: contact.memberUid ? contact.memberUid.trim() : undefined,
       fcmToken: hasRealToken ? contact.fcmToken : undefined,
       hasAppInstalled: contact.hasAppInstalled ?? Boolean(hasRealToken || contact.memberUid),
-      optedIntoEmergency: contact.optedIntoEmergency ?? true,
-      consentGiven: contact.consentGiven ?? true,
-      consentTimestamp: contact.consentTimestamp || new Date().toISOString(),
+      optedIntoEmergency: contact.optedIntoEmergency ?? false,
+      consentGiven: contact.consentGiven ?? false,
+      consentTimestamp: contact.consentTimestamp || '',
       preferredChannel: contact.preferredChannel || (contact.hasAppInstalled || contact.email ? 'fcm' : 'sms'),
     };
   }
@@ -192,12 +192,12 @@ export class SafetyCircleManager {
 
   static async syncWithBackend(contacts?: Contact[]) {
     const list = contacts || this.getContacts();
+    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return;
+
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (auth.currentUser) {
-        const idToken = await auth.currentUser.getIdToken().catch(() => null);
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      }
+      const idToken = await auth.currentUser.getIdToken().catch(() => null);
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
       await fetch('/api/checkin/circle', {
         method: 'POST',
         headers,
@@ -226,8 +226,8 @@ export class SafetyCircleManager {
           ...(c.phone ? { phone: c.phone.slice(0, 32) } : {}),
           ...(c.email ? { email: c.email.toLowerCase().slice(0, 254) } : {}),
           ...(c.memberUid ? { memberUid: c.memberUid.slice(0, 128) } : {}),
-          optedIntoEmergency: c.optedIntoEmergency !== false,
-          consentGiven: c.consentGiven !== false,
+          optedIntoEmergency: c.optedIntoEmergency === true,
+          consentGiven: c.consentGiven === true,
           preferredChannel: c.preferredChannel || 'fcm',
           updatedAt: serverTimestamp(),
         };

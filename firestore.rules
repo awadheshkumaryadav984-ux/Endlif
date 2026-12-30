@@ -153,7 +153,9 @@ service cloud.firestore {
     function isBoundedStringList(arr, maxLen) {
       return arr is list
         && arr.size() <= maxLen
-        && (arr.size() == 0 || arr[0] is string);
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 254))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() <= 254))
+        && (arr.size() < 3 || (arr[2] is string && arr[2].size() <= 254));
     }
 
     function isValidSosIncident(data) {
@@ -165,11 +167,16 @@ service cloud.firestore {
         && data.userName.size() <= 120
         && data.status in ['active', 'cancelled', 'resolved']
         && data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
         && data.longitude is number
-        && (!('accuracy' in data) || data.accuracy is number)
+        && data.longitude >= -180
+        && data.longitude <= 180
+        && (!('accuracy' in data) || (data.accuracy is number && data.accuracy >= 0))
         && data.mapsUrl is string
         && data.mapsUrl.size() >= 1
         && data.mapsUrl.size() <= 500
+        && data.mapsUrl.matches('^https://.*')
         && data.alertMessage is string
         && data.alertMessage.size() >= 1
         && data.alertMessage.size() <= 2000

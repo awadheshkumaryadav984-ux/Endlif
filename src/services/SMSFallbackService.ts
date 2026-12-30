@@ -86,9 +86,15 @@ export class SMSFallbackService {
     }
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const { auth } = await import('../firebase');
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => null);
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
       const response = await fetch('/api/notifications/sms', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           contactId: contact.id,
           phone: e164,
@@ -97,9 +103,9 @@ export class SMSFallbackService {
         })
       });
 
-      const resData = await response.json();
+      const resData = await response.json().catch(() => ({}));
 
-      if (resData.success) {
+      if (response.ok && resData.success) {
         AlertAuditLogger.log({
           eventType: 'SMS_INTENT_TRIGGERED',
           severity: 'warning',

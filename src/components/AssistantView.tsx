@@ -92,7 +92,7 @@ function RouteDisplay({ origin, destination }: {
       if (routes?.[0]) {
         let newPolylines: google.maps.Polyline[] = [];
         try {
-          if (routes[0].createPolylines) {
+          if (typeof routes[0].createPolylines === 'function') {
             newPolylines = routes[0].createPolylines();
           } else {
             const pathCoords = routes[0].path || [origin, destination];
@@ -648,29 +648,51 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
   };
 
   const toggleListening = () => {
-    setIsListening((prev) => {
-      const next = !prev;
-      if (next) {
-        // Play simple beep if vibration not supported
-        if (window.navigator?.vibrate) {
-          window.navigator.vibrate(30);
+    const SpeechRecognitionCtor =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    if (!SpeechRecognitionCtor) {
+      showToast('Voice input is not supported in this browser. Please type your message below.');
+      setIsListening(false);
+      return;
+    }
+
+    if (isListening) {
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'en-US';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        if (window.navigator?.vibrate) window.navigator.vibrate(30);
+      };
+      recognition.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript;
+        setIsListening(false);
+        if (transcript && typeof transcript === 'string' && transcript.trim()) {
+          handleAiResponse(transcript.trim());
         }
-        
-        // Simulating speech detection
-        setTimeout(() => {
-          setIsListening(false);
-          const offlineScenarios = [
-            'Help me, I think somebody is tracing me in the hallway',
-            'Can you call the police and notify mother immediately?',
-            'GPS coordinates lookup of nearest hospital service',
-            'I am feeling totally lost and it is gets dark outside'
-          ];
-          const randomPrompt = offlineScenarios[Math.floor(Math.random() * offlineScenarios.length)];
-          handleAiResponse(randomPrompt);
-        }, 3200);
-      }
-      return next;
-    });
+      };
+      recognition.onerror = () => {
+        setIsListening(false);
+        showToast('Could not capture voice audio. Check microphone permissions or type your message.');
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      showToast('Unable to start microphone. Please type your message below.');
+    }
   };
 
   const parseIntelligenceProtocol = (userInput: string): IntelligenceProtocol => {
@@ -1239,26 +1261,26 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
 
           {/* Emergency Actions Hierarchy */}
           <div className="space-y-3">
-            {/* 1. PRIMARY: Instant SOS Alert to All Guardians */}
+            {/* 1. PRIMARY: Open Real Emergency SOS Dispatch */}
             <button 
+              type="button"
               onClick={() => {
-                speakVoiceText("Warning status packets sent. Dispatched secure beacon link to all circle guardians.", "sms_broadcast_voice");
-                showToast("🚨 Emergency SOS telemetry broadcast dispatched to guardians (Father, Mother, Brother) over SMS protocols.");
+                onSosTrigger();
               }}
               className="w-full bg-rose-600 hover:bg-rose-700 text-white h-15 rounded-2xl flex items-center justify-center gap-3 cursor-pointer transition-all active:scale-[0.98] font-bold text-base shadow-[0_8px_20px_rgba(225,29,72,0.25)]"
               id="emergency-notify-guardians"
             >
               <Siren className="w-5 h-5 shrink-0" />
-              <span>Broadcast Instant SOS to All Guardians</span>
+              <span>Activate Emergency SOS Dispatch</span>
             </button>
 
-            {/* 2. SECONDARY: Call Emergency Services & Share Location */}
+            {/* 2. SECONDARY: Call Emergency Services (112) & Share Real Location */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               {/* Ambulance */}
               <a 
-                href="tel:911"
+                href="tel:112"
                 onClick={() => {
-                  speakVoiceText("Dialing Ambulance emergency department. Streaming active coordinates.", "ambulance_dial");
+                  speakVoiceText("Opening dialer for emergency number 112.", "ambulance_dial");
                 }}
                 className="bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 text-slate-900 no-underline shadow-[0_1px_3px_rgba(0,0,0,0.03)] group"
                 id="emergency-btn-ambulance"
@@ -1266,14 +1288,14 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                 <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <HeartPulse className="w-5 h-5" />
                 </div>
-                <span className="text-xs font-semibold text-slate-800">Ambulance</span>
+                <span className="text-xs font-semibold text-slate-800">Ambulance (112)</span>
               </a>
 
               {/* Police */}
               <a 
-                href="tel:911"
+                href="tel:112"
                 onClick={() => {
-                  speakVoiceText("Requesting immediate police dispatch to GPS markers.", "police_dial");
+                  speakVoiceText("Opening dialer for police emergency 112.", "police_dial");
                 }}
                 className="bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 text-slate-900 no-underline shadow-[0_1px_3px_rgba(0,0,0,0.03)] group"
                 id="emergency-btn-police"
@@ -1281,14 +1303,14 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                 <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Shield className="w-5 h-5" />
                 </div>
-                <span className="text-xs font-semibold text-slate-800">Police</span>
+                <span className="text-xs font-semibold text-slate-800">Police (112)</span>
               </a>
 
               {/* Fire Brigade */}
               <a 
-                href="tel:911"
+                href="tel:112"
                 onClick={() => {
-                  speakVoiceText("Calling fire department dispatch services.", "fire_dial");
+                  speakVoiceText("Opening dialer for fire emergency 112.", "fire_dial");
                 }}
                 className="bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 text-slate-900 no-underline shadow-[0_1px_3px_rgba(0,0,0,0.03)] group"
                 id="emergency-btn-fire"
@@ -1296,15 +1318,31 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                 <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Flame className="w-5 h-5" />
                 </div>
-                <span className="text-xs font-semibold text-slate-800">Fire Brigade</span>
+                <span className="text-xs font-semibold text-slate-800">Fire (112)</span>
               </a>
 
-              {/* Share Location */}
+              {/* Share Real GPS Location */}
               <button 
-                onClick={() => {
-                  const infoText = `Active Coordinates: Latitude ${latitude.toFixed(4)}, Longitude ${longitude.toFixed(4)}. Accuracy within 3 meters. Safe-house routing enabled.`;
-                  speakVoiceText("Location coordinates compiled and shared successfully.", "loc_share_voice");
-                  showToast(infoText);
+                type="button"
+                onClick={async () => {
+                  const mapsUrl = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+                  const infoText = `My current location: ${mapsUrl}`;
+                  if (typeof navigator !== 'undefined' && navigator.share) {
+                    try {
+                      await navigator.share({ title: 'My Location (Endlif)', text: infoText, url: mapsUrl });
+                      showToast('Location shared.');
+                      return;
+                    } catch {
+                      // Fall through to clipboard
+                    }
+                  }
+                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    navigator.clipboard.writeText(infoText)
+                      .then(() => showToast('Google Maps location link copied to clipboard.'))
+                      .catch(() => showToast(`Share this link: ${mapsUrl}`));
+                  } else {
+                    showToast(`Share this link: ${mapsUrl}`);
+                  }
                 }}
                 className="bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.03)] group"
                 id="emergency-btn-share-loc"

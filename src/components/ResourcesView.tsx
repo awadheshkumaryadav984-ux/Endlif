@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import RealQrCode from './RealQrCode';
 import { 
   ShieldAlert, 
   MapPin, 
@@ -357,14 +358,18 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
     setShowSettings(false);
   };
 
+  const hasRealGps = gpsStatus === 'connected' && !geoError;
   const getStandardMapsUrl = () => `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
   const getAppleMapsUrl = () => `https://maps.apple.com/?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
   const getGeoUri = () => `geo:${latitude.toFixed(6)},${longitude.toFixed(6)}?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-  const getLiveBeaconUrl = () => `https://endlif.app/live-track?lat=${latitude.toFixed(6)}&lng=${longitude.toFixed(6)}&id=${Math.random().toString(36).substring(7)}`;
+  const getLiveBeaconUrl = () => getStandardMapsUrl();
 
   const getStandardEmergencyText = (includeNote = true) => {
     const noteLine = includeNote && customEmergencyNote.trim() ? `\n💬 Note: ${customEmergencyNote.trim()}` : '';
-    return `🚨 ENDLIF EMERGENCY ALERT - My Live Location\n📍 Lat: ${latitude.toFixed(6)}, Lng: ${longitude.toFixed(6)}\n🎯 GPS Accuracy: ±3m (Active GPS Lock)\n⏱️ Time: ${new Date().toLocaleTimeString()}\n🗺️ Maps: ${getStandardMapsUrl()}${noteLine}`;
+    const locLine = hasRealGps
+      ? `📍 Lat: ${latitude.toFixed(6)}, Lng: ${longitude.toFixed(6)}\n🗺️ Maps: ${getStandardMapsUrl()}`
+      : `📍 Live GPS unavailable — please verify my location verbally or via phone call.`;
+    return `🚨 ENDLIF EMERGENCY ALERT\n${locLine}\n⏱️ Time: ${new Date().toLocaleTimeString()}${noteLine}`;
   };
 
   const copyToClipboard = (text: string, type: 'link' | 'msg' | 'coords' | 'beacon') => {
@@ -375,15 +380,15 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
           type === 'link' ? 'STANDARD MAPS LINK COPIED' :
           type === 'msg' ? 'EMERGENCY ALERT TEXT COPIED' :
           type === 'coords' ? 'RAW COORDINATES COPIED' :
-          'LIVE TRACKING BEACON LINK COPIED'
+          'MAPS LINK COPIED'
         );
         if (window.navigator?.vibrate) window.navigator.vibrate([50]);
         setTimeout(() => setCopiedItem(null), 2500);
       }).catch(() => {
-        triggerNotification('COPIED TO CLIPBOARD');
+        triggerNotification('COPY FAILED — PLEASE SELECT AND COPY MANUALLY');
       });
     } else {
-      triggerNotification('COPIED TO CLIPBOARD');
+      triggerNotification('CLIPBOARD UNAVAILABLE — PLEASE SELECT AND COPY MANUALLY');
     }
   };
 
@@ -518,36 +523,18 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
   }, [isSimulatingMovement]);
 
   const triggerCallSimulation = (name: string, dialNum: string) => {
-    setCallingService({ name, dialCode: dialNum });
-    setCallProgressText('Connecting secure satellite gateway...');
-
     try {
       const cleanPhone = dialNum.replace(/[^\d+]/g, '');
-      if (cleanPhone) {
-        window.location.href = `tel:${cleanPhone}`;
-      } else {
-        window.location.href = `tel:${dialNum}`;
-      }
+      window.location.href = `tel:${cleanPhone || dialNum}`;
+      triggerNotification(`DIALING ${name.toUpperCase()} (${cleanPhone || dialNum})`);
     } catch (err) {
       console.error('Direct system dial protocol failed:', err);
+      triggerNotification(`PLEASE DIAL ${dialNum} DIRECTLY ON YOUR PHONE`);
     }
-    
-    const t1 = setTimeout(() => {
-      setCallProgressText(`Ringing ${name} at ${dialNum}...`);
-    }, 1200);
-
-    const t2 = setTimeout(() => {
-      setCallProgressText(`Agent response verified. Attaching live geocodes [${latitude.toFixed(5)}, ${longitude.toFixed(5)}] & safety biometrics...`);
-    }, 2800);
 
     if (window.navigator?.vibrate) {
       window.navigator.vibrate([100, 50, 100]);
     }
-
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
   };
 
   const triggerNotification = (text: string) => {
@@ -1192,23 +1179,25 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                   </span>
                 </div>
 
-                {/* Simulated walk controls */}
-                <div className="absolute bottom-1.5 right-1.5 z-20">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSimulatingMovement(!isSimulatingMovement);
-                      triggerNotification(isSimulatingMovement ? 'WALK SIMULATION TERMINATED' : 'AUTOMATIC WALK SIMULATION ENGAGED');
-                    }}
-                    className={`text-[8px] font-extrabold px-2 py-0.5 rounded uppercase tracking-wider transition-all font-mono ${
-                      isSimulatingMovement 
-                        ? 'bg-purple-600 text-white animate-pulse' 
-                        : 'bg-indigo-950 text-indigo-400 border border-indigo-900/40 hover:bg-slate-800'
-                    }`}
-                  >
-                    {isSimulatingMovement ? 'Walk: On' : 'Simulate Walk'}
-                  </button>
-                </div>
+                {/* Simulated walk controls (Dev Only) */}
+                {import.meta.env.DEV && (
+                  <div className="absolute bottom-1.5 right-1.5 z-20">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSimulatingMovement(!isSimulatingMovement);
+                        triggerNotification(isSimulatingMovement ? 'WALK SIMULATION TERMINATED' : 'AUTOMATIC WALK SIMULATION ENGAGED');
+                      }}
+                      className={`text-[8px] font-extrabold px-2 py-0.5 rounded uppercase tracking-wider transition-all font-mono ${
+                        isSimulatingMovement 
+                          ? 'bg-purple-600 text-white animate-pulse' 
+                          : 'bg-indigo-950 text-indigo-400 border border-indigo-900/40 hover:bg-slate-800'
+                      }`}
+                    >
+                      {isSimulatingMovement ? 'Walk: On' : 'Simulate Walk'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1294,24 +1283,28 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
               <div className="bg-slate-950/90 border border-slate-800/90 rounded-2xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 font-mono">
-                      VERIFIED ACTIVE GPS LOCK
+                    <span className={`w-2 h-2 rounded-full ${hasRealGps ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                    <span className={`text-[10px] font-black uppercase tracking-wider font-mono ${hasRealGps ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {hasRealGps ? 'ACTIVE GPS FIX' : gpsStatus === 'connecting' ? 'ACQUIRING GPS...' : 'GPS UNAVAILABLE'}
                     </span>
                   </div>
                   <span className="text-[9px] font-mono text-slate-400 font-bold bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                    Accuracy: ±3m
+                    {hasRealGps ? 'Live Coordinates' : 'Enable Location'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-850">
+                  <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-800">
                     <span className="text-[8.5px] uppercase tracking-wider text-slate-500 font-bold block">Latitude</span>
-                    <span className="text-white font-bold text-[11px]">{latitude.toFixed(6)}° N</span>
+                    <span className="text-white font-bold text-[11px]">
+                      {hasRealGps ? `${Math.abs(latitude).toFixed(6)}° ${latitude >= 0 ? 'N' : 'S'}` : '—'}
+                    </span>
                   </div>
-                  <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-850">
+                  <div className="bg-slate-900/90 p-2 rounded-xl border border-slate-800">
                     <span className="text-[8.5px] uppercase tracking-wider text-slate-500 font-bold block">Longitude</span>
-                    <span className="text-white font-bold text-[11px]">{longitude.toFixed(6)}° E</span>
+                    <span className="text-white font-bold text-[11px]">
+                      {hasRealGps ? `${Math.abs(longitude).toFixed(6)}° ${longitude >= 0 ? 'E' : 'W'}` : '—'}
+                    </span>
                   </div>
                 </div>
 
@@ -1643,7 +1636,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                       <button
                         type="button"
                         onClick={handleStopLiveBeacon}
-                        className="w-full h-9 bg-red-650 hover:bg-red-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer border border-red-500/20"
+                        className="w-full h-9 bg-red-600 hover:bg-red-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer border border-red-500/20"
                       >
                         Stop Live Beacon
                       </button>
@@ -1652,67 +1645,44 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 </div>
               )}
 
-              {/* Tab 4: Emergency Scannable QR Code */}
+              {/* Tab 4: Emergency Scannable QR Code (real QR via qrcode library) */}
               {activeShareTab === 'qr' && (
                 <div className="space-y-3 pt-1 text-center">
-                  <p className="text-[10px] text-slate-400 font-medium">
-                    First responders, police officers, or companions can scan this QR code with any smartphone camera to immediately open your verified GPS location in navigation maps.
+                  <p className="text-[10px] text-slate-300 font-medium">
+                    {hasRealGps
+                      ? 'First responders, police, or companions can scan this QR code with any smartphone camera to open your GPS location in Google Maps.'
+                      : 'Location permission is required before a valid GPS QR code can be generated.'}
                   </p>
 
-                  <div className="flex flex-col items-center justify-center p-4 bg-white rounded-2xl max-w-[200px] mx-auto shadow-xl border-4 border-slate-800">
-                    {/* Vector QR Code visual pattern */}
-                    <svg className="w-36 h-36" viewBox="0 0 100 100" fill="none">
-                      <rect width="100" height="100" fill="white" />
-                      {/* Corner markers */}
-                      <rect x="5" y="5" width="26" height="26" fill="black" />
-                      <rect x="9" y="9" width="18" height="18" fill="white" />
-                      <rect x="13" y="13" width="10" height="10" fill="black" />
+                  {hasRealGps ? (
+                    <div className="flex flex-col items-center justify-center p-4 bg-white rounded-2xl max-w-[210px] mx-auto shadow-xl border-4 border-slate-800">
+                      <RealQrCode
+                        value={getStandardMapsUrl()}
+                        size={160}
+                        label={`QR code for Google Maps coordinates ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`}
+                      />
+                      <span className="text-[9px] font-mono font-bold text-slate-800 mt-2 uppercase tracking-wider">
+                        GPS: {latitude.toFixed(4)}°, {longitude.toFixed(4)}°
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="p-4 bg-amber-950/50 border border-amber-700/50 rounded-2xl text-xs text-amber-200">
+                      Enable GPS location access in your browser to generate a scannable location QR code.
+                    </div>
+                  )}
 
-                      <rect x="69" y="5" width="26" height="26" fill="black" />
-                      <rect x="73" y="9" width="18" height="18" fill="white" />
-                      <rect x="77" y="13" width="10" height="10" fill="black" />
-
-                      <rect x="5" y="69" width="26" height="26" fill="black" />
-                      <rect x="9" y="73" width="18" height="18" fill="white" />
-                      <rect x="13" y="77" width="10" height="10" fill="black" />
-
-                      {/* Data dots simulating coordinates */}
-                      <rect x="36" y="8" width="6" height="6" fill="black" />
-                      <rect x="48" y="12" width="6" height="6" fill="black" />
-                      <rect x="58" y="6" width="6" height="6" fill="black" />
-                      <rect x="38" y="24" width="6" height="6" fill="black" />
-                      <rect x="52" y="22" width="6" height="6" fill="black" />
-                      <rect x="10" y="38" width="6" height="6" fill="black" />
-                      <rect x="22" y="44" width="6" height="6" fill="black" />
-                      <rect x="38" y="38" width="8" height="8" fill="#4F46E5" />
-                      <rect x="50" y="46" width="6" height="6" fill="black" />
-                      <rect x="64" y="38" width="6" height="6" fill="black" />
-                      <rect x="76" y="44" width="6" height="6" fill="black" />
-                      <rect x="88" y="38" width="6" height="6" fill="black" />
-                      <rect x="38" y="64" width="6" height="6" fill="black" />
-                      <rect x="52" y="60" width="6" height="6" fill="black" />
-                      <rect x="64" y="68" width="6" height="6" fill="black" />
-                      <rect x="76" y="62" width="6" height="6" fill="black" />
-                      <rect x="42" y="78" width="6" height="6" fill="black" />
-                      <rect x="56" y="84" width="6" height="6" fill="black" />
-                      <rect x="72" y="80" width="6" height="6" fill="black" />
-                      <rect x="86" y="76" width="6" height="6" fill="black" />
-                    </svg>
-                    <span className="text-[9px] font-mono font-bold text-slate-800 mt-1 uppercase tracking-wider">
-                      GPS: {latitude.toFixed(4)}°, {longitude.toFixed(4)}°
-                    </span>
-                  </div>
-
-                  <div className="flex justify-center gap-2">
-                    <a
-                      href={getStandardMapsUrl()}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="h-8 bg-indigo-600 hover:bg-indigo-550 text-white rounded-xl px-4 text-[9px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3 h-3" /> Open Target Link
-                    </a>
-                  </div>
+                  {hasRealGps && (
+                    <div className="flex justify-center gap-2">
+                      <a
+                        href={getStandardMapsUrl()}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="h-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl px-4 text-[9px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3 h-3" /> Open Maps Link
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1731,41 +1701,25 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
         )}
       </AnimatePresence>
 
-      {/* SECURE CALL SIMULATION LIVE OVERLAY POPUP */}
+      {/* Direct Native Dialer Banner (no fake agent verification) */}
       <AnimatePresence>
         {callingService && (
-          <div className="fixed inset-0 bg-slate-950/98 z-[100] flex flex-col items-center justify-center p-6 text-center">
-            {/* Flashing satellite icon ring */}
-            <div className="relative mb-8">
-              <div className="absolute inset-0 rounded-full bg-red-600/20 w-32 h-32 -left-2 -top-2 animate-ping"></div>
-              <div className="relative w-28 h-28 bg-[#EF4444] rounded-full flex items-center justify-center shadow-[0_0_40px_rgba(239,68,68,0.7)]">
-                <PhoneCall className="w-12 h-12 text-white animate-bounce" />
-              </div>
+          <div className="fixed inset-0 bg-slate-950/95 z-[100] flex flex-col items-center justify-center p-6 text-center">
+            <div className="relative w-24 h-24 bg-red-600 rounded-full flex items-center justify-center shadow-xl mb-6">
+              <PhoneCall className="w-10 h-10 text-white" />
             </div>
-
             <h2 className="text-2xl font-black text-white leading-tight font-sans">
-              Calling {callingService.name}...
+              Opening Phone Dialer ({callingService.name})
             </h2>
-            <p className="font-bold text-red-400 uppercase text-[10px] tracking-widest mt-1.5 mb-5 font-mono">
-              SECURE CONNECT GATEWAY ACTIVE
+            <p className="text-sm text-slate-300 mt-2 mb-6 max-w-xs">
+              Complete the call to <strong>{callingService.dialCode}</strong> in your device phone app.
             </p>
-
-            <div className="max-w-xs w-full bg-slate-900 border border-slate-800 rounded-2xl p-4.5 mb-10 text-center shadow-inner">
-              <p className="text-xs font-mono text-slate-300 leading-relaxed animate-pulse">
-                {callProgressText}
-              </p>
-              <div className="mt-2 text-[10px] font-mono text-[#7C3AED] border-t border-slate-800 pt-2 flex items-center justify-center gap-1.5">
-                <span>Direct Outbound: <strong>{callingService.dialCode}</strong></span>
-                <span>•</span>
-                <span>Accuracy: ±3m</span>
-              </div>
-            </div>
-
-            <button 
+            <button
+              type="button"
               onClick={() => setCallingService(null)}
-              className="w-4/5 max-w-[280px] h-14 bg-red-650 hover:bg-red-600 rounded-xl text-white font-black active:scale-95 transition-all text-xs tracking-widest uppercase flex items-center justify-center gap-2 cursor-pointer shadow-md border border-red-500/20"
+              className="w-4/5 max-w-[280px] h-12 bg-slate-800 hover:bg-slate-700 rounded-xl text-white font-black text-xs tracking-widest uppercase flex items-center justify-center gap-2 cursor-pointer"
             >
-              <PhoneOff className="w-4 h-4 text-white" /> Disconnect Call
+              <PhoneOff className="w-4 h-4 text-white" /> Close
             </button>
           </div>
         )}

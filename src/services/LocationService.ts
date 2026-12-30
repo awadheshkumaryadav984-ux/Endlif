@@ -143,7 +143,7 @@ class LocationServiceClass {
    */
   formatLocationText(snapshot?: LocationSnapshot | null): { text: string; isAvailable: boolean; mapsUrl?: string } {
     const loc = snapshot || this.getLastKnownLocation();
-    if (!loc || !loc.lat || !loc.lng) {
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number' || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) {
       return {
         text: 'Last known location unavailable.',
         isAvailable: false

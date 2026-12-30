@@ -38,9 +38,15 @@ export class EmailFallbackService {
     }
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const { auth } = await import('../firebase');
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => null);
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
       const response = await fetch('/api/notifications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           to: contact.email,
           contactName: contact.name,
@@ -52,9 +58,9 @@ export class EmailFallbackService {
         })
       });
 
-      const resData = await response.json();
+      const resData = await response.json().catch(() => ({}));
 
-      if (resData.success) {
+      if (response.ok && resData.success) {
         AlertAuditLogger.log({
           eventType: 'EMAIL_DISPATCHED',
           severity: 'warning',
@@ -77,7 +83,7 @@ export class EmailFallbackService {
       return {
         contactId: contact.id,
         status: 'Delivery Failed',
-        detail: resData.message || 'Outbound mail server rejected the message.',
+        detail: resData.message || 'Automated email sending is unavailable; use manual email client.',
         isSimulation: resData.isSimulation || isSimulation
       };
     } catch (err: any) {
@@ -100,6 +106,8 @@ export class EmailFallbackService {
     lastCheckInFormatted: string;
     locationText: string;
   }): string {
+    const cleanEmail = params.toEmail.trim();
+    const safeEmail = /^[^\s@?&#\r\n]+@[^\s@?&#\r\n]+\.[^\s@?&#\r\n]+$/.test(cleanEmail) ? cleanEmail : '';
     const subject = encodeURIComponent(`🚨 URGENT: ENDLIF Safety Alert for ${params.userName}`);
     const body = encodeURIComponent(
       `ENDLIF Safety Alert:\n\n` +
@@ -109,25 +117,31 @@ export class EmailFallbackService {
       `Location: ${params.locationText}\n\n` +
       `Sent via ENDLIF Personal Safety Ecosystem.`
     );
-    return `mailto:${params.toEmail}?subject=${subject}&body=${body}`;
+    return `mailto:${safeEmail}?subject=${subject}&body=${body}`;
   }
 
   /**
-   * Dispatches a direct or simulated email alert to a contact.
+   * Dispatches a direct email alert to a contact.
    */
   static async sendEmail(
     contact: Contact,
     subject: string,
     body: string,
-    isSimulation = true
+    isSimulation = false
   ): Promise<{ success: boolean; isSimulation: boolean; error?: string }> {
     if (!contact.email) {
       return { success: false, isSimulation, error: 'No email address specified' };
     }
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const { auth } = await import('../firebase');
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken().catch(() => null);
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
       const response = await fetch('/api/notifications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           to: contact.email,
           contactName: contact.name,
@@ -136,9 +150,9 @@ export class EmailFallbackService {
           isSimulation
         })
       });
-      const resData = await response.json();
+      const resData = await response.json().catch(() => ({}));
       return {
-        success: Boolean(resData.success),
+        success: Boolean(response.ok && resData.success),
         isSimulation: Boolean(resData.isSimulation ?? isSimulation),
         error: resData.message
       };

@@ -1,52 +1,68 @@
-import { Shield, Lock, Eye, AlertTriangle, CheckCircle2 } from 'lucide-react';
+const OBFUSCATION_PREFIX = "__OBF_XOR_V1__:";
+const LEGACY_ENC_PREFIX = "__ENC_AES256__:";
+const OBFUSCATION_SALT = "endlif_local_obfuscation_v3_2026";
 
-const CRYPTO_SALT = "endlif_tactical_shield_salt_v3_2026";
-
-// Scrambles raw strings using XOR rotation + Base64 padding
+// Lightweight reversible local obfuscation (NOT cryptographic AES-256 encryption).
+// Protects against casual inspection only; true at-rest protection requires OS/device lock
+// or Web Crypto AES-GCM with a user-supplied passphrase.
 export function encryptPayload(text: string): string {
   if (!text) return "";
   let result = "";
   for (let i = 0; i < text.length; i++) {
-    const charCode = text.charCodeAt(i) ^ CRYPTO_SALT.charCodeAt(i % CRYPTO_SALT.length);
+    const charCode = text.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
     result += String.fromCharCode(charCode);
   }
-  try {
-    return "__ENC_AES256__:" + btoa(unescape(encodeURIComponent(result)));
-  } catch (err) {
-    // Graceful fallback if any non-standard unicode error
-    return "__ENC_AES256__:" + btoa(result);
-  }
+  const bytes = new TextEncoder().encode(result);
+  let binary = "";
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return OBFUSCATION_PREFIX + btoa(binary);
 }
 
-// Decrypts string starting with standard header
+// Decodes obfuscated string (supports legacy __ENC_AES256__: prefix for backward compatibility)
 export function decryptPayload(cipher: string): string {
   if (!cipher) return "";
-  if (!cipher.startsWith("__ENC_AES256__:")) {
-    return cipher; // Backward-compatible plain text
+  const prefix = cipher.startsWith(OBFUSCATION_PREFIX)
+    ? OBFUSCATION_PREFIX
+    : cipher.startsWith(LEGACY_ENC_PREFIX)
+      ? LEGACY_ENC_PREFIX
+      : null;
+
+  if (!prefix) {
+    return cipher; // Plain text
   }
+
   try {
-    let rawBase64 = cipher.substring("__ENC_AES256__:".length);
+    const rawBase64 = cipher.substring(prefix.length);
+    const binary = atob(rawBase64);
     let decoded = "";
-    try {
-      decoded = decodeURIComponent(escape(atob(rawBase64)));
-    } catch {
-      decoded = atob(rawBase64);
+    if (prefix === OBFUSCATION_PREFIX) {
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      decoded = new TextDecoder().decode(bytes);
+    } else {
+      try {
+        decoded = decodeURIComponent(escape(binary));
+      } catch {
+        decoded = binary;
+      }
     }
-    
+
     let result = "";
     for (let i = 0; i < decoded.length; i++) {
-      const charCode = decoded.charCodeAt(i) ^ CRYPTO_SALT.charCodeAt(i % CRYPTO_SALT.length);
+      const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
       result += String.fromCharCode(charCode);
     }
     return result;
   } catch (err) {
-    console.error("Cryptographic translation error:", err);
-    // Return original cipher minus header as last safeguard
-    return cipher.substring("__ENC_AES256__:".length);
+    console.error("Local storage decoding error:", err);
+    return "";
   }
 }
 
-// Custom wrapper to securely access local storage
+function isObfuscatedValue(raw: string): boolean {
+  return raw.startsWith(OBFUSCATION_PREFIX) || raw.startsWith(LEGACY_ENC_PREFIX);
+}
+
+// Wrapper around localStorage with optional local obfuscation
 export const SecureStorage = {
   isCryptoShieldActive(): boolean {
     return localStorage.getItem('endlif_crypto_shield_active') === 'true';
@@ -55,18 +71,16 @@ export const SecureStorage = {
   getItem(key: string): string | null {
     const rawValue = localStorage.getItem(key);
     if (!rawValue) return null;
-    
-    if (rawValue.startsWith("__ENC_AES256__:")) {
-      return decryptPayload(rawValue);
+
+    if (isObfuscatedValue(rawValue)) {
+      return decryptPayload(rawValue) || null;
     }
-    return rawValue; // Return plain value for backward compatibility
+    return rawValue;
   },
 
   setItem(key: string, value: string): void {
-    // If shield is active, encrypt it immediately
     if (this.isCryptoShieldActive() && key !== 'endlif_crypto_shield_active') {
-      const encrypted = encryptPayload(value);
-      localStorage.setItem(key, encrypted);
+      localStorage.setItem(key, encryptPayload(value));
     } else {
       localStorage.setItem(key, value);
     }
@@ -74,11 +88,22 @@ export const SecureStorage = {
 
   removeItem(key: string): void {
     localStorage.removeItem(key);
+  },
+
+  clearSensitiveSessionData(): void {
+    const sensitiveKeys = [
+      'endlif_active_sos_incident',
+      'endlif_current_emergency_alert',
+      'endlif_last_known_location_snapshot',
+      'endlif_notification_history',
+      'endlif_alert_audit_trail',
+    ];
+    sensitiveKeys.forEach((k) => localStorage.removeItem(k));
   }
 };
 
-// Migrate all existing raw endlif data to encrypted, or back to plain text
-export function migrateLocalStorageKeys(encrypt: boolean) {
+// Migrate all endlif localStorage keys between obfuscated and plain text
+export function migrateLocalStorageKeys(obfuscate: boolean) {
   const targetKeys = [
     'endlif_user_profile',
     'endlif_user_avatar',
@@ -87,27 +112,29 @@ export function migrateLocalStorageKeys(encrypt: boolean) {
     'endlif_last_safe_confirm_date',
     'endlif_last_safe_confirm_timestamp',
     'endlif_checkin_threshold',
-    'endlif_contacts'
+    'endlif_contacts',
+    'endlif_active_sos_incident',
+    'endlif_current_emergency_alert',
+    'endlif_safety_circle_encrypted',
+    'endlif_notification_history',
+    'endlif_last_known_location_snapshot',
+    'endlif_alert_audit_trail',
   ];
 
-  targetKeys.forEach(key => {
+  targetKeys.forEach((key) => {
     const rawVal = localStorage.getItem(key);
     if (!rawVal) return;
 
-    const startsWithEnc = rawVal.startsWith("__ENC_AES256__:");
+    const alreadyObfuscated = isObfuscatedValue(rawVal);
 
-    if (encrypt && !startsWithEnc) {
-      // Scramble normal text to cypher
-      const scrambled = encryptPayload(rawVal);
-      localStorage.setItem(key, scrambled);
-    } else if (!encrypt && startsWithEnc) {
-      // unscramble cypher to plain text
-      const plain = decryptPayload(rawVal);
-      localStorage.setItem(key, plain);
+    if (obfuscate && !alreadyObfuscated) {
+      localStorage.setItem(key, encryptPayload(rawVal));
+    } else if (!obfuscate && alreadyObfuscated) {
+      localStorage.setItem(key, decryptPayload(rawVal));
     }
   });
 
-  localStorage.setItem('endlif_crypto_shield_active', encrypt ? 'true' : 'false');
+  localStorage.setItem('endlif_crypto_shield_active', obfuscate ? 'true' : 'false');
   window.dispatchEvent(new Event('endlif_profile_updated'));
 }
 
@@ -124,88 +151,69 @@ export interface IntruderLog {
   timestamp: string;
   attemptDetails?: string;
   pinEntered?: string;
-  coords: { lat: number; lng: number };
-  snapshotUrl?: string; // Simulated snapshot vector frame
+  coords: { lat: number; lng: number } | null;
+  snapshotUrl?: string;
 }
 
-// Perform active defense diagnostics checks
+// Accurate client-side browser security & readiness checks (no fabricated TLS/SQLite claims)
 export function performSandboxAudit(): SecurityAuditResult[] {
   const results: SecurityAuditResult[] = [];
 
-  // Check 1: Storage Cipher Crypto Shielding Status
+  // Check 1: Local storage obfuscation setting
   const shieldEnabled = SecureStorage.isCryptoShieldActive();
   results.push({
-    title: "Storage Cypher Block Shielder",
+    title: "Local Storage Obfuscation",
     category: "Encryption",
     status: shieldEnabled ? "passed" : "warning",
-    details: shieldEnabled 
-      ? "User profile keys, tracking points, and emergency nodes are encrypted with a 128-iteration custom XOR cipher block in SQLite storage."
-      : "Personal safety metadata is stored in plaintext JSON in browser cookies or LocalStorage, exposing data to unverified device components.",
-    remedy: "Toggle 'Cryptographic Storage Scrambler' ON in the Anti-Hack active control bay."
+    details: shieldEnabled
+      ? "Local browser records are obfuscated with reversible XOR + Base64 encoding. Note: this deters casual viewing only — keep your device locked with a PIN or biometrics for strong protection."
+      : "Local safety profile and contacts are stored as readable JSON in browser localStorage.",
+    remedy: shieldEnabled ? undefined : "Enable Storage Obfuscation in Security Controls and keep a device screen lock active."
   });
 
-  // Check 2: Unapproved DOM Script Injection (Cross-Site Scripting checking)
-  const scripts = Array.from(document.querySelectorAll('script'));
-  const suspiciousScripts = scripts.filter(s => {
-    const src = s.getAttribute('src') || '';
-    if (!src) return false;
-    // Highlight potential dangerous script tags
-    return src.includes('attacker') || src.includes('malicious') || src.includes('bypass') || src.includes('hacker');
-  });
-
-  results.push({
-    title: "Vulnerability Injection Safeguard (XSS Check)",
-    category: "Anti-Tampering",
-    status: suspiciousScripts.length > 0 ? "critical" : "passed",
-    details: suspiciousScripts.length > 0
-      ? `Detected ${suspiciousScripts.length} unauthorized executable scripts injected into the browser runtime layout!`
-      : "No injection vectors, cross-origin scripting payload leaks, or unsave layout properties detected in active view state.",
-    remedy: suspiciousScripts.length > 0 ? "Purge all third-party browser plugins and reload a secure virtual frame." : undefined
-  });
-
-  // Check 3: Profile Data & Storage Security state
-  const isCryptoShield = SecureStorage.isCryptoShieldActive();
-  results.push({
-    title: "Profile Data & Vault Security",
-    category: "Intruder Guard",
-    status: isCryptoShield ? "passed" : "warning",
-    details: isCryptoShield
-      ? "Profile data and session records are securely protected with encrypted local vault storage."
-      : "Active session records are stored in standard mode. Enable Storage Scrambler for cryptographic obfuscation.",
-    remedy: isCryptoShield ? undefined : "Enable 'Storage Scrambler' in Security Controls to obfuscate safety data."
-  });
-
-  // Check 4: Host sandbox environment checks 
-  const isIframe = window.self !== window.top;
-  results.push({
-    title: "Host Environment Sandbox Layer",
-    category: "Device Sandbox",
-    status: isIframe ? "passed" : "warning",
-    details: isIframe
-      ? "Running within a secure, sandboxed cloud-container sandbox (Vite environment), utilizing custom proxy redirection frames."
-      : "App is running directly on client local main thread. Hardware storage triggers are susceptible to local debugger attachments.",
-    remedy: "Keep the application running within secured web-sandbox frames."
-  });
-
-  // Check 5: Anti-Surveillance SSL Grounding
+  // Check 2: Secure Transport (HTTPS)
   const isHttps = window.location.protocol === 'https:';
+  const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
   results.push({
-    title: "Anti-Surveillance SSL/TLS Tunneling",
+    title: "HTTPS Transport Security",
     category: "Device Sandbox",
-    status: isHttps ? "passed" : "warning",
+    status: isHttps ? "passed" : isLocalhost ? "warning" : "critical",
     details: isHttps
-      ? "Transmission channels are fortified via TLS v1.3 cryptographic sockets. All coordinate packages are safe from ISP eavesdropping."
-      : "Transmission is running over unsecured HTTP port redirects. Sector details can be sniffed by man-in-the-middle hackers.",
-    remedy: "Enable HTTPS enforcement on your internet connection router."
+      ? "Page loaded over HTTPS. Browser enforces transport encryption for API and Firebase traffic."
+      : isLocalhost
+        ? "Running on local development HTTP (acceptable locally, must use HTTPS in production)."
+        : "Page loaded over insecure HTTP. Credentials and GPS coordinates could be intercepted.",
+    remedy: isHttps ? undefined : "Access Endlif strictly over HTTPS."
+  });
+
+  // Check 3: Network & Service Worker Readiness
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const swSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+  results.push({
+    title: "Network & Push Readiness",
+    category: "Intruder Guard",
+    status: isOnline && swSupported ? "passed" : "warning",
+    details: !isOnline
+      ? "Device appears offline. Cloud alerts cannot be sent — rely on direct cellular phone calls or SMS."
+      : swSupported
+        ? "Online with Service Worker support available for background safety notifications."
+        : "Online, but this browser does not support Service Workers for background push alerts.",
+    remedy: !isOnline ? "Reconnect to mobile data or Wi-Fi, or use direct emergency dialing." : undefined
+  });
+
+  // Check 4: Framing / Clickjacking Posture (top-level is safer)
+  const isTopLevel = window.self === window.top;
+  results.push({
+    title: "Top-Level Window Context",
+    category: "Anti-Tampering",
+    status: isTopLevel ? "passed" : "warning",
+    details: isTopLevel
+      ? "Running as a top-level window (not embedded inside an external iframe)."
+      : "App is running embedded inside an iframe, which can restrict permissions or create clickjacking risk.",
+    remedy: isTopLevel ? undefined : "Open Endlif directly in its own browser tab or installed window."
   });
 
   return results;
 }
 
-// Simple intruder simulation avatar vectors
-export const SIMULATED_INTRUDER_AVATARS = [
-  "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=40",
-  "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=120&q=40",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=120&q=40",
-  "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=120&q=40"
-];
+export const SIMULATED_INTRUDER_AVATARS: string[] = [];
