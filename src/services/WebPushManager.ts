@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF WebPushManager
  * Handles Firebase Cloud Messaging (FCM) Web Push lifecycle:
@@ -132,7 +133,7 @@ class WebPushManagerClass {
     if (viteKey) return viteKey;
 
     try {
-      const resp = await fetch('/api/fcm/public-config');
+      const resp = await fetch(apiUrl('/api/fcm/public-config'));
       if (resp.ok) {
         const data = await resp.json();
         const serverPublicKey = this.sanitizeVapidPublicKey(String(data?.vapidPublicKey || ''));
@@ -259,7 +260,7 @@ class WebPushManagerClass {
     const result = await this.enableAndRegisterDevice();
     if (result.success && result.token && oldToken && oldToken !== result.token) {
       await this.unregisterTokenFromBackend(oldToken);
-      if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
+      if (auth.currentUser?.uid) {
         const oldId = hashTokenId(oldToken);
         await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'deviceTokens', oldId)).catch(() => {});
       }
@@ -309,7 +310,7 @@ class WebPushManagerClass {
     localStorage.setItem(DEVICE_TOKEN_LOCAL_KEY, token);
     localStorage.setItem(DEVICE_TOKEN_ID_KEY, tokenId);
 
-    if (user && user.emailVerified) {
+    if (user) {
       const path = `users/${user.uid}/deviceTokens/${tokenId}`;
       try {
         if (previousToken && previousToken !== token) {
@@ -350,7 +351,7 @@ class WebPushManagerClass {
       // Sync to backend registry using verified Firebase ID token
       try {
         const idToken = await user.getIdToken();
-        await fetch('/api/fcm/tokens/register', {
+        await fetch(apiUrl('/api/fcm/tokens/register'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -375,7 +376,7 @@ class WebPushManagerClass {
     if (!auth.currentUser) return;
     try {
       const idToken = await auth.currentUser.getIdToken();
-      await fetch('/api/fcm/tokens/unregister', {
+      await fetch(apiUrl('/api/fcm/tokens/unregister'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -41,7 +41,18 @@ import { useFirebaseAuth } from '../contexts/FirebaseContext';
 import { Bell, LogIn, LogOut } from 'lucide-react';
 
 export default function AccountView({ setScreen }: { setScreen?: (screen: any) => void } = {}) {
-  const { user, signInWithGoogle, signOutUser, isSigningIn, authError } = useFirebaseAuth();
+  const {
+    user,
+    signInWithGoogle,
+    signOutUser,
+    sendVerificationEmail,
+    deleteAccountAndData,
+    isSigningIn,
+    authError,
+  } = useFirebaseAuth();
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   // Profile state (no fabricated personal details)
   const [name, setName] = useState('User');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
@@ -374,16 +385,27 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
         </p>
       </div>
 
-      {/* Firebase Account & FCM Push Integration Card */}
-      <div className="mb-4 bg-slate-900 text-white rounded-[24px] p-5 border border-slate-800 shadow-md space-y-3 text-left">
+      {/* Account & Cloud Sync Card */}
+      <div className="mb-4 bg-[#0f1624] text-white rounded-[24px] p-5 border border-slate-800 shadow-md space-y-3 text-left">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[9px] font-mono uppercase tracking-widest text-indigo-300 block">
-              Firebase Account &amp; Cloud Sync
+              Endlif Account &amp; Sync
             </span>
-            <p className="text-xs font-black truncate mt-0.5">
-              {user ? user.email || user.displayName : 'Not signed in'}
+            <p className="text-xs font-black truncate mt-0.5 text-slate-100">
+              {user
+                ? user.isAnonymous
+                  ? `${user.displayName || name} (Guest)`
+                  : user.email || user.displayName
+                : 'Local mode (not signed in)'}
             </p>
+            {user && !user.isAnonymous && user.email && (
+              <p className={`text-[10px] font-mono mt-0.5 ${user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {user.emailVerified
+                  ? 'Email verified — guardians can match you by email'
+                  : 'Email not verified yet — verify to enable email matching'}
+              </p>
+            )}
           </div>
           {user ? (
             <button
@@ -402,23 +424,101 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
               className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+              <span>{isSigningIn ? 'Signing in...' : 'Sign In'}</span>
             </button>
           )}
         </div>
+
+        {user && !user.isAnonymous && !user.emailVerified && (
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await sendVerificationEmail();
+              setAccountNotice(
+                res.success
+                  ? 'Verification email sent — check your inbox and reload after confirming.'
+                  : res.error || 'Could not send verification email.'
+              );
+            }}
+            className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-[11px] font-bold cursor-pointer transition-colors"
+          >
+            Send Verification Email
+          </button>
+        )}
+
+        {user?.isAnonymous && (
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={() => signInWithGoogle()}
+            className="w-full py-2 px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-200 text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-60"
+          >
+            Upgrade Guest Account with Google
+          </button>
+        )}
+
         {authError && <p className="text-[10px] font-mono text-rose-300">{authError}</p>}
-        <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
-          <span className="text-[10px] text-slate-300">
-            Manage Web Push permissions, registered devices &amp; FCM tests
+        {accountNotice && <p className="text-[10px] font-mono text-emerald-300">{accountNotice}</p>}
+
+        <div className="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[10.5px] text-slate-300">
+            Manage notifications &amp; emergency alerts
           </span>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event('endlif_open_notifications'))}
-            className="px-3 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-[10px] font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <Bell className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Push &amp; Devices</span>
+            <Bell className="w-3.5 h-3.5" />
+            <span>Safety Alerts</span>
           </button>
+        </div>
+
+        {/* Mandatory Store-Compliant In-App Account & Data Deletion */}
+        <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+          {!confirmDeleteOpen ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="text-[10.5px] font-bold text-rose-400 hover:text-rose-300 cursor-pointer"
+            >
+              Delete Account &amp; Data
+            </button>
+          ) : (
+            <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 space-y-2.5">
+              <p className="text-[11px] text-rose-100 leading-snug">
+                This permanently deletes your Endlif profile, registered alert tokens, and local
+                safety data from this device and our server.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isDeletingAccount}
+                  onClick={async () => {
+                    setIsDeletingAccount(true);
+                    const res = await deleteAccountAndData();
+                    setIsDeletingAccount(false);
+                    if (res.success) {
+                      setConfirmDeleteOpen(false);
+                      setAccountNotice('Account and data deleted.');
+                    } else {
+                      setAccountNotice(res.error || 'Could not delete account.');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                >
+                  {isDeletingAccount ? 'Deleting…' : 'Confirm Delete'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

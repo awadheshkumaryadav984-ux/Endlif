@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   BrainCircuit,
@@ -283,7 +284,7 @@ export default function AssistantView({
       };
 
       try {
-        const res = await fetch('/api/achyuta/stream', {
+        const res = await fetch(apiUrl('/api/achyuta/stream'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,

@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF DailyCheckInManager
  * Manages daily safety verification timestamps, warning thresholds (2, 3, 7 days),
@@ -250,12 +251,12 @@ class DailyCheckInManagerClass {
       }
     }
 
-    if (!this.isSimulationActive && auth.currentUser?.uid && auth.currentUser.emailVerified) {
+    if (!this.isSimulationActive && auth.currentUser?.uid) {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
-        await fetch('/api/checkin/record', {
+        await fetch(apiUrl('/api/checkin/record'), {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -270,7 +271,7 @@ class DailyCheckInManagerClass {
       }
     }
 
-    if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
+    if (auth.currentUser?.uid) {
       const path = `users/${auth.currentUser.uid}/checkInStatus/current`;
       try {
         const statusRef = doc(db, 'users', auth.currentUser.uid, 'checkInStatus', 'current');

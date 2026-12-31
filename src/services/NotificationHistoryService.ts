@@ -102,7 +102,7 @@ class NotificationHistoryServiceClass {
     const current = this.loadLocal().filter((n) => n.id !== notifId);
     this.saveLocal([item, ...current]);
 
-    if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
+    if (auth.currentUser?.uid) {
       const path = `users/${auth.currentUser.uid}/notifications/${notifId}`;
       try {
         const notifRef = doc(db, 'users', auth.currentUser.uid, 'notifications', notifId);
@@ -140,7 +140,7 @@ class NotificationHistoryServiceClass {
     const updated = current.map((n) => (n.id === notificationId ? { ...n, read: true } : n));
     this.saveLocal(updated);
 
-    if (auth.currentUser?.uid && auth.currentUser.emailVerified) {
+    if (auth.currentUser?.uid) {
       const path = `users/${auth.currentUser.uid}/notifications/${notificationId}`;
       try {
         await updateDoc(doc(db, 'users', auth.currentUser.uid, 'notifications', notificationId), {
@@ -163,7 +163,7 @@ class NotificationHistoryServiceClass {
     const updated = current.map((n) => ({ ...n, read: true }));
     this.saveLocal(updated);
 
-    if (auth.currentUser?.uid && auth.currentUser.emailVerified && unreadIds.length > 0) {
+    if (auth.currentUser?.uid && unreadIds.length > 0) {
       const path = `users/${auth.currentUser.uid}/notifications`;
       try {
         const batch = writeBatch(db);
