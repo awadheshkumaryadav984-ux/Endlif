@@ -2049,7 +2049,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                       {msg.hospitals && msg.hospitals.length > 0 && (
                         <div className="mt-4 pt-3.5 border-t border-slate-100 space-y-3">
                           <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest flex items-center gap-1">
-                            <HeartPulse className="w-3.5 h-3.5 text-rose-550 animate-pulse shrink-0" /> Surrounding Hospitals ({msg.hospitals.length})
+                            <HeartPulse className="w-3.5 h-3.5 text-rose-500 animate-pulse shrink-0" /> Surrounding Hospitals ({msg.hospitals.length})
                           </p>
                           <div className="space-y-2 max-w-full">
                             {msg.hospitals.map((h, idx) => (
@@ -2076,7 +2076,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                   <p className="text-[10px] text-slate-500 leading-normal font-medium">{h.address}</p>
                                   <div className="flex items-center gap-2.5 text-[10px] font-mono font-bold text-slate-400">
                                     <span className="text-indigo-600 flex items-center gap-0.5 font-bold">
-                                      <MapPin className="w-3 h-3 text-indigo-505" /> {h.distanceKm} km
+                                      <MapPin className="w-3 h-3 text-indigo-500" /> {h.distanceKm} km
                                     </span>
                                     <span>Dir: {h.direction}</span>
                                   </div>
@@ -2086,7 +2086,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                   {h.phone !== '911' && (
                                     <a
                                       href={`tel:${h.phone}`}
-                                      className="p-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-lg cursor-pointer transition-colors flex items-center justify-center shadow-2xs"
+                                      className="p-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg cursor-pointer transition-colors flex items-center justify-center shadow-2xs"
                                       title="Call Hospital"
                                     >
                                       <PhoneCall className="w-3.5 h-3.5" />
@@ -2096,7 +2096,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                     href={`https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${h.lat},${h.lng}&travelmode=driving`}
                                     target="_blank"
                                     rel="noreferrer noopener"
-                                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-550 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all flex items-center gap-1 shadow-2xs"
+                                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all flex items-center gap-1 shadow-2xs"
                                   >
                                     <ExternalLink className="w-3 h-3 text-indigo-50" />
                                     <span>Get Route</span>
@@ -2135,8 +2135,8 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                     )}
                                   </div>
                                   <p className="text-[10px] text-slate-500 leading-normal font-medium">{place.address}</p>
-                                  <div className="text-[10px] font-mono font-bold text-indigo-650 flex items-center gap-0.5 pt-0.5">
-                                    <MapPin className="w-3 h-3 text-indigo-505 shrink-0" /> {place.distanceKm} km
+                                  <div className="text-[10px] font-mono font-bold text-indigo-600 flex items-center gap-0.5 pt-0.5">
+                                    <MapPin className="w-3 h-3 text-indigo-500 shrink-0" /> {place.distanceKm} km
                                   </div>
                                 </div>
                                 <div className="flex gap-1.5 shrink-0 self-end md:self-auto">
@@ -2144,7 +2144,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                     href={`https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${place.lat},${place.lng}&travelmode=driving`}
                                     target="_blank"
                                     rel="noreferrer noopener"
-                                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-550 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all flex items-center gap-1 shadow-2xs"
+                                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all flex items-center gap-1 shadow-2xs"
                                   >
                                     <ExternalLink className="w-3 h-3 text-indigo-50" />
                                     <span>Get Route</span>
@@ -2198,7 +2198,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                                 }
                                 target="_blank"
                                 rel="noreferrer noopener"
-                                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-550 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all shrink-0 flex items-center gap-1 shadow-2xs"
+                                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-lg cursor-pointer transition-all shrink-0 flex items-center gap-1 shadow-2xs"
                               >
                                 <ExternalLink className="w-3 h-3 text-indigo-50" />
                                 <span>Get Route</span>
@@ -2206,11 +2206,11 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                             </div>
 
                             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/50">
-                              <div className="bg-white rounded-lg p-2 border border-slate-150 text-center">
+                              <div className="bg-white rounded-lg p-2 border border-slate-200 text-center">
                                 <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block">Distance</span>
                                 <span className="text-xs font-black text-indigo-600 font-mono">{msg.path.distanceKm} km</span>
                               </div>
-                              <div className="bg-white rounded-lg p-2 border border-slate-150 text-center">
+                              <div className="bg-white rounded-lg p-2 border border-slate-200 text-center">
                                 <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block">Est. Time</span>
                                 <span className="text-xs font-black text-indigo-600 font-mono">{msg.path.durationMins} mins</span>
                               </div>
@@ -2308,7 +2308,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                             className={`p-1.5 rounded-lg border cursor-pointer transition-all ${
                               isSpeakingThis 
                                 ? 'bg-indigo-50 border-indigo-200 text-indigo-600 animate-[pulse_1.5s_infinite]' 
-                                : 'bg-slate-50 border-slate-150 text-slate-500 hover:text-slate-700 hover:bg-slate-100'
+                                : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-100'
                             }`}
                             title="Speak safety notes"
                           >
@@ -2348,7 +2348,7 @@ function AssistantViewInner({ placesLib, routesLib, setScreen, onSosTrigger, con
                       ? 'bg-amber-50/80 border-amber-200 text-amber-900'
                       : activeProtocol.threatLevel === 'caution'
                       ? 'bg-yellow-50/60 border-yellow-200 text-slate-800'
-                      : 'bg-indigo-50/40 border-indigo-150 text-slate-800'
+                      : 'bg-indigo-50/40 border-indigo-200 text-slate-800'
                   }`}
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/60 pb-2.5">

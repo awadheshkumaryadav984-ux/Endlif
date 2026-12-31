@@ -286,19 +286,20 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
   ) => {
     const isExpanded = expandedSection === id;
     return (
-      <div key={id} className="bg-white border border-slate-200 rounded-[24px] p-5 shadow-sm transition-all relative overflow-hidden text-left">
+      <div key={id} className="bg-[#0d121d] border border-slate-800/80 rounded-[24px] p-5 shadow-md shadow-black/20 transition-all relative overflow-hidden text-left">
         <button
           type="button"
           onClick={() => toggleSection(id)}
-          className="w-full flex justify-between items-center outline-none cursor-pointer select-none text-left"
+          aria-expanded={isExpanded}
+          className="w-full flex justify-between items-center outline-none cursor-pointer text-left"
         >
-          <span className="text-sm font-black text-slate-800 tracking-tight flex items-center gap-2">
+          <span className="text-sm font-black text-slate-100 tracking-tight flex items-center gap-2">
             {titleText}
           </span>
           <motion.span
             animate={{ rotate: isExpanded ? 180 : 0 }}
             transition={{ duration: 0.25 }}
-            className="text-slate-450 font-mono text-sm leading-none shrink-0"
+            className="text-slate-400 font-mono text-sm leading-none shrink-0"
           >
             ▼
           </motion.span>
@@ -313,7 +314,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
               transition={{ duration: 0.28, ease: "easeInOut" }}
               className="overflow-hidden"
             >
-              <div className="pt-4 border-t border-slate-100 mt-4">
+              <div className="pt-4 border-t border-slate-800/80 mt-4">
                 {content}
               </div>
             </motion.div>
@@ -348,14 +349,14 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
   const securityCenterTitle = `🔒 Cyber Security Control Center`;
 
   return (
-    <div className="flex flex-col p-6 pb-32 max-w-[600px] mx-auto w-full mt-16 text-slate-800 relative min-h-[80vh]">
+    <div className="flex flex-col p-6 pb-32 max-w-[600px] mx-auto w-full mt-16 text-slate-100 relative min-h-[80vh]">
       {/* Title Header */}
       <div className="mb-6 text-left">
-        <h2 className="text-3xl font-black text-slate-900 tracking-tight leading-none">
+        <h2 className="text-3xl font-black text-slate-50 tracking-tight leading-none">
           Safety Profile
         </h2>
-        <p className="text-xs text-slate-500 font-semibold uppercase mt-1.5 tracking-wider">
-          Secure configuration panel
+        <p className="text-xs text-slate-400 font-semibold uppercase mt-1.5 tracking-wider">
+          Identity, privacy &amp; Decoy Mode
         </p>
       </div>
 
@@ -420,7 +421,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-500 focus:bg-white outline-none transition-all text-slate-800"
+                  className="w-full bg-[#131a2a] border border-slate-700/80 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-400 outline-none transition-all text-slate-100 placeholder:text-slate-500"
                   placeholder="e.g. Adele Vance"
                 />
               </div>
@@ -434,7 +435,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-500 focus:bg-white outline-none transition-all text-slate-800"
+                    className="w-full bg-[#131a2a] border border-slate-700/80 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-400 outline-none transition-all text-slate-100 placeholder:text-slate-500"
                     placeholder="email@example.com"
                   />
                 </div>
@@ -446,7 +447,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                     type="text"
                     value={devicePhone}
                     onChange={(e) => setDevicePhone(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-500 focus:bg-white outline-none transition-all text-slate-800"
+                    className="w-full bg-[#131a2a] border border-slate-700/80 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-400 outline-none transition-all text-slate-100 placeholder:text-slate-500"
                     placeholder="+1 (555) 019-9800"
                   />
                 </div>
@@ -461,7 +462,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                     type="date"
                     value={dob}
                     onChange={(e) => setDob(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-500 focus:bg-white outline-none transition-all text-slate-800"
+                    className="w-full bg-[#131a2a] border border-slate-700/80 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-400 outline-none transition-all text-slate-100 placeholder:text-slate-500"
                   />
                 </div>
                 <div>
@@ -477,7 +478,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                         className={`py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-all ${
                           gender === g 
                             ? 'bg-slate-900 text-white shadow-xs' 
-                            : 'text-slate-500 hover:text-slate-800'
+                            : 'text-slate-400 hover:text-slate-100'
                         }`}
                       >
                         {g}
@@ -495,7 +496,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
               <button
                 type="button"
                 onClick={handleSaveProfile}
-                className="py-2 px-4 bg-slate-900 hover:bg-slate-850 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-98 cursor-pointer flex items-center gap-1.5 shrink-0"
+                className="py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-98 cursor-pointer flex items-center gap-1.5 shrink-0"
               >
                 {saveSuccess ? (
                   <>
@@ -579,7 +580,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   className={`py-2.5 rounded-xl text-xs font-bold transition-all border outline-none flex items-center justify-center gap-1.5 cursor-pointer ${
                     isActive
                       ? 'bg-slate-900 text-white border-slate-950 shadow-sm'
-                      : 'bg-white text-slate-650 border-slate-200 hover:border-slate-350 hover:bg-slate-50'
+                      : 'bg-[#131a2a] text-slate-300 border-slate-700/80 hover:border-slate-500 hover:bg-[#1a2337]'
                   }`}
                 >
                   <span className="text-sm font-sans select-none">{acc.label || '❌'}</span>
@@ -604,7 +605,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   className={`py-2.5 rounded-xl text-xs font-bold transition-all border outline-none flex items-center justify-center gap-1.5 cursor-pointer ${
                     isActive
                       ? 'bg-slate-900 text-white border-slate-950 shadow-sm'
-                      : 'bg-white text-slate-650 border-slate-200 hover:border-slate-350 hover:bg-slate-50'
+                      : 'bg-[#131a2a] text-slate-300 border-slate-700/80 hover:border-slate-500 hover:bg-[#1a2337]'
                   }`}
                 >
                   {Icon ? <Icon className="w-3.5 h-3.5 text-indigo-500 animate-[pulse_1.2s_infinite]" /> : <span>❌</span>}
@@ -627,8 +628,8 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   onClick={() => updateAvatarConfig({ motionStyle: style.id })}
                   className={`py-3 rounded-xl text-xs font-extrabold tracking-tight transition-all border outline-none cursor-pointer ${
                     isActive
-                      ? 'bg-indigo-600 text-white border-indigo-650 shadow-md'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-350'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
+                      : 'bg-[#131a2a] text-slate-300 border-slate-700/80 hover:border-slate-500'
                   }`}
                 >
                   {style.name}
@@ -647,7 +648,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                 type="button"
                 onClick={() => setActiveSecTab('controls')}
                 className={`py-2 rounded-lg cursor-pointer transition-all ${
-                  activeSecTab === 'controls' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-450 hover:text-slate-700'
+                  activeSecTab === 'controls' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
                 Shields
@@ -656,7 +657,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                 type="button"
                 onClick={() => setActiveSecTab('audit')}
                 className={`py-2 rounded-lg cursor-pointer transition-all flex items-center justify-center gap-1 ${
-                  activeSecTab === 'audit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-450 hover:text-slate-700'
+                  activeSecTab === 'audit' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
                 Audits {auditScore >= 0 && <span className={`text-[8px] font-mono px-1 rounded ${auditScore === 100 ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>{auditScore}%</span>}
@@ -672,7 +673,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   }
                 }}
                 className={`py-2 rounded-lg cursor-pointer transition-all flex items-center justify-center gap-1 ${
-                  activeSecTab === 'intruder' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-450 hover:text-slate-700'
+                  activeSecTab === 'intruder' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
                 Intruders {intruderLogs.length > 0 && <span className="w-1.5 h-1.5 bg-rose-500 rounded-full animate-ping" />}
@@ -689,13 +690,13 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   transition={{ duration: 0.12 }}
                   className="space-y-4"
                 >
-                  <div className="bg-slate-50 border border-slate-150 p-3 rounded-2xl flex items-start gap-3">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-150 flex items-center justify-center text-emerald-600 shrink-0 mt-0.5">
+                  <div className="bg-[#131a2a] border border-slate-700/70 p-3 rounded-2xl flex items-start gap-3">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0 mt-0.5">
                       <Key className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0 text-left">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[11px] text-slate-900 uppercase tracking-tight">Local Storage Obfuscation</span>
+                        <span className="font-extrabold text-[11px] text-slate-100 uppercase tracking-tight">Local Storage Obfuscation</span>
                         <button
                           type="button"
                           role="switch"
@@ -727,13 +728,13 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   </div>
 
                   {/* Real Decoy Mode Toggle */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex items-start gap-2.5">
+                  <div className="bg-[#131a2a] border border-slate-700/70 rounded-2xl p-3 flex items-start gap-2.5">
                     <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0 mt-0.5">
                       <ShieldAlert className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0 text-left">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[11px] text-slate-900 uppercase tracking-tight">Decoy Contact Mode</span>
+                        <span className="font-extrabold text-[11px] text-slate-100 uppercase tracking-tight">Decoy Contact Mode</span>
                         <button
                           type="button"
                           role="switch"
@@ -775,7 +776,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                       type="button"
                       disabled={isAuditing}
                       onClick={runSecurityAudit}
-                      className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-550 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl cursor-pointer shadow-sm transition-all flex items-center justify-center gap-1.5 active:scale-98 disabled:opacity-50"
+                      className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl cursor-pointer shadow-sm transition-all flex items-center justify-center gap-1.5 active:scale-98 disabled:opacity-50"
                     >
                       {isAuditing ? (
                         <>
@@ -790,14 +791,14 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   </div>
 
                   {isAuditing && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-center">
+                    <div className="bg-[#131a2a] border border-slate-700/70 rounded-xl p-3 space-y-2 text-center">
                       <span className="text-[8px] font-mono font-black text-indigo-500 uppercase tracking-widest animate-pulse leading-none block">
                         {activeAuditMessage}
                       </span>
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                         <div className="h-full bg-indigo-600 transition-all duration-300" style={{ width: `${auditProgress}%` }} />
                       </div>
-                      <span className="text-[10px] font-mono text-slate-455">{auditProgress}% COMPLETE</span>
+                      <span className="text-[10px] font-mono text-slate-400">{auditProgress}% COMPLETE</span>
                     </div>
                   )}
 
@@ -805,11 +806,11 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                     <div className="space-y-3">
                       <div className={`p-4 rounded-2xl flex items-center justify-between gap-4 border ${
                         auditScore === 100 
-                          ? 'bg-emerald-50/50 border-emerald-150 text-emerald-850' 
-                          : 'bg-amber-50/50 border-amber-100 text-amber-850'
+                          ? 'bg-emerald-50/50 border-emerald-200 text-emerald-800' 
+                          : 'bg-amber-50/50 border-amber-100 text-amber-800'
                       }`}>
                         <div className="space-y-1 text-left">
-                          <h4 className="font-extrabold text-[11px] uppercase tracking-wider text-slate-900">Shield Health Score</h4>
+                          <h4 className="font-extrabold text-[11px] uppercase tracking-wider text-slate-100">Shield Health Score</h4>
                           <p className="text-[10px] text-slate-500 font-medium">
                             {auditScore === 100 
                               ? 'Excellent score! Fully fortified against data-extraction logs.' 
@@ -826,7 +827,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                         <button
                           type="button"
                           onClick={autoFixVaultGaps}
-                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-550 border border-emerald-500 text-white font-black text-[10px] uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-xs flex items-center justify-center gap-1.5 animate-pulse"
+                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white font-black text-[10px] uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-xs flex items-center justify-center gap-1.5 animate-pulse"
                         >
                           <ShieldCheck className="w-3.5 h-3.5 stroke-[2.5]" /> Auto-Fix Vulnerability Gaps
                         </button>
@@ -836,7 +837,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                         {auditedResults.map((item, idx) => {
                           const isOk = item.status === 'passed';
                           return (
-                            <div key={idx} className="bg-slate-50 border border-slate-150 rounded-xl p-3 flex items-start gap-2.5 text-left">
+                            <div key={idx} className="bg-[#131a2a] border border-slate-700/70 rounded-xl p-3 flex items-start gap-2.5 text-left">
                               <span className="mt-0.5">
                                 {isOk ? (
                                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -845,7 +846,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                                 )}
                               </span>
                               <div className="flex-1 min-w-0">
-                                <span className="text-[10px] font-extrabold text-slate-900 uppercase block tracking-tight">{item.title}</span>
+                                <span className="text-[10px] font-extrabold text-slate-100 uppercase block tracking-tight">{item.title}</span>
                                 <p className="text-[9px] text-slate-500 leading-normal mt-0.5">{item.details}</p>
                               </div>
                             </div>
@@ -880,7 +881,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                       <button
                         type="button"
                         onClick={clearIntruderLogs}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-550 border border-slate-200 font-bold text-[9px] uppercase tracking-wider rounded-xl cursor-pointer transition-all"
+                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[9px] uppercase tracking-wider rounded-xl cursor-pointer transition-all"
                       >
                         Clear Logs
                       </button>
@@ -888,10 +889,10 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   </div>
 
                   {intruderLogs.length === 0 ? (
-                    <div className="bg-slate-50 border border-slate-150 rounded-2xl py-6 px-4 text-center text-slate-400 space-y-2">
+                    <div className="bg-[#131a2a] border border-slate-700/70 rounded-2xl py-6 px-4 text-center text-slate-400 space-y-2">
                       <ShieldCheck className="w-8 h-8 text-emerald-500/30 mx-auto" />
                       <p className="text-[10px] font-bold uppercase tracking-wider">Storage is quiet and locked</p>
-                      <p className="text-[9px] text-slate-455 leading-normal max-w-xs mx-auto">
+                      <p className="text-[9px] text-slate-400 leading-normal max-w-xs mx-auto">
                         No unauthorized access attempts recorded. Storage scrambler and device protection layers are active.
                       </p>
                     </div>
@@ -906,12 +907,12 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                           )}
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[8px] font-black text-rose-600 bg-rose-100 border border-rose-150 px-1.5 py-0.5 rounded leading-none uppercase">
+                              <span className="text-[8px] font-black text-rose-600 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded leading-none uppercase">
                                 Access Denied
                               </span>
-                              <span className="text-[8px] font-mono text-slate-455 font-bold leading-none">{log.timestamp}</span>
+                              <span className="text-[8px] font-mono text-slate-400 font-bold leading-none">{log.timestamp}</span>
                             </div>
-                            <p className="text-[10px] font-bold text-slate-800 leading-normal">
+                            <p className="text-[10px] font-bold text-slate-200 leading-normal">
                               Threat Signature: <strong className="font-mono text-rose-600 text-xs font-black">{log.attemptDetails || log.pinEntered || 'BLOCKED_SIGNATURE'}</strong>
                             </p>
                           </div>

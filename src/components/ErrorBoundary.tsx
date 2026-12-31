@@ -45,19 +45,19 @@ export default class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-3xl p-6 shadow-xl text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto">
+        <div className="min-h-screen bg-[#07090f] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#0d121d] border border-slate-800 rounded-3xl p-6 shadow-2xl text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400 mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
-            <h2 className="text-lg font-black text-slate-900">ENDLIF Recovery Mode</h2>
-            <p className="text-xs text-slate-600 leading-relaxed break-words">
+            <h2 className="text-lg font-black text-slate-50">ENDLIF Recovery Mode</h2>
+            <p className="text-xs text-slate-300 leading-relaxed break-words">
               {friendlyMsg}
             </p>
             <button
               type="button"
               onClick={this.handleReload}
-              className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Reload ENDLIF</span>

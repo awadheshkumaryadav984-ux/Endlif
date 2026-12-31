@@ -38,9 +38,9 @@ export const THEME_OPTIONS = [
     name: 'Tactical Emerald Jade', 
     from: 'from-emerald-500 via-teal-600 to-cyan-900', 
     glass: 'rgba(16, 185, 129, 0.25)',
-    border: 'border-emerald-450/80',
+    border: 'border-emerald-400/80',
     shadow: 'shadow-emerald-500/40 shadow-[0_12px_24px_rgba(16,185,129,0.4)]',
-    highlight: 'bg-emerald-350/30'
+    highlight: 'bg-emerald-300/30'
   },
   { 
     id: 'ruby', 
@@ -63,7 +63,7 @@ export const THEME_OPTIONS = [
   { 
     id: 'plasma', 
     name: 'Metamorphic Pulsar', 
-    from: 'from-fuchsia-550 via-pink-600 to-purple-950', 
+    from: 'from-fuchsia-500 via-pink-600 to-purple-950', 
     glass: 'rgba(217, 70, 239, 0.25)',
     border: 'border-fuchsia-400/80',
     shadow: 'shadow-fuchsia-500/40 shadow-[0_12px_24px_rgba(217,70,239,0.45)]',
@@ -84,7 +84,7 @@ export const AURA_OPTIONS = [
   { id: 'none', name: 'Static Shield', icon: null },
   { id: 'sparkles', name: 'Quantum Sparkles', icon: Sparkles, color: 'text-amber-400' },
   { id: 'heart', name: 'Guardian Heart', icon: Heart, color: 'text-rose-400' },
-  { id: 'star', name: 'Stellar Star', icon: Star, color: 'text-yellow-450' },
+  { id: 'star', name: 'Stellar Star', icon: Star, color: 'text-yellow-400' },
   { id: 'shield', name: 'Active Firewall', icon: Shield, color: 'text-indigo-400' },
   { id: 'zap', name: 'Kinetic Charge', icon: Zap, color: 'text-cyan-400' }
 ];
@@ -328,7 +328,7 @@ export default function ThreeDAvatar({
           style={{ transform: 'translateZ(15px)' }}
         >
           {/* Corner lights */}
-          <div className="absolute -top-0.5 -left-0.5 w-1 h-1 bg-emerald-450 rounded-full animate-ping" />
+          <div className="absolute -top-0.5 -left-0.5 w-1 h-1 bg-emerald-400 rounded-full animate-ping" />
           <div className="absolute -bottom-0.5 -right-0.5 w-1 h-1 bg-indigo-500 rounded-full animate-ping" />
           
           <div className="flex items-center gap-1.5">

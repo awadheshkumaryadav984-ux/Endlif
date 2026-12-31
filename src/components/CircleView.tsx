@@ -306,23 +306,25 @@ export default function CircleView({
   };
 
   return (
-    <div className="font-sans min-h-screen bg-white text-slate-800 pb-24 select-none antialiased relative">
+    <div className="font-sans min-h-screen bg-[#07090f] text-slate-100 pb-28 antialiased relative">
       
-      {/* 1. PREMIUM STARTUP HEADER */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md px-6 py-4 flex items-center justify-between border-b border-slate-100/80 max-w-[600px] mx-auto w-full">
+      {/* 1. OBSIDIAN GLASS HEADER */}
+      <header className="sticky top-0 z-40 glass-obsidian px-6 py-4 flex items-center justify-between border-b max-w-[600px] mx-auto w-full">
         <div className="flex items-center gap-4">
-          <button 
+          <button
+            type="button"
             onClick={onBack}
-            className="flex items-center justify-center w-11 h-11 rounded-2xl bg-slate-50 border border-slate-100 text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer shadow-[0_2px_8px_rgba(0,0,0,0.02)]"
+            aria-label="Back to Home"
+            className="flex items-center justify-center w-10 h-10 rounded-xl bg-[#131a2a] border border-slate-700/80 text-slate-200 hover:bg-[#1a2337] active:scale-95 transition-all cursor-pointer"
             title="Go Safety Home"
           >
             <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
           </button>
           <div className="text-left">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-tight">
-              Circle
+            <h1 className="text-xl font-black text-slate-50 tracking-tight leading-tight">
+              Safety Circle
             </h1>
-            <p className="text-[11px] text-[#5B4BFF] font-extrabold tracking-wide uppercase mt-0.5">
+            <p className="text-[10px] text-indigo-300 font-bold tracking-wider uppercase mt-0.5">
               Your trusted guardians
             </p>
           </div>
@@ -384,7 +386,7 @@ export default function CircleView({
                         (e.target as HTMLImageElement).src = `https://lh3.googleusercontent.com/aida-public/AB6AXuAj9awLdHeoyRWhpmJ_G_9iEymBJIcMPqIXy66-tiksDTcwVcy8p_M6uySonXEmqlwnhOlRTGXLqHC9rHiRojZT-ojhHZZGwJbBaeaQob1KWy_sutgEsQm7A-PrfVYVT3DsZwL-ZvLXA5PJasMpUFsqhEHbmNBXbOewH8R4xh-i5KNIokS9OamLNXAydPYfn3YQBTJ64afZO2pIxoP1b3DVOm7NSqq6PS_K6-Yr4dU_oWHNeQDGWmSxp1Bn9WetsBAq36NnTqTj6OU`;
                       }}
                     />
-                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-550 border border-white rounded-full bg-emerald-500" />
+                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border border-white rounded-full bg-emerald-500" />
                   </div>
                 ))}
                 {contacts.length === 0 && (
@@ -498,7 +500,7 @@ export default function CircleView({
                     {/* Options */}
                     <button
                       onClick={() => setActiveMenuId(isMenuOpen ? null : contact.id)}
-                      className="w-9 h-9 rounded-full hover:bg-slate-200 text-slate-450 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer"
+                      className="w-9 h-9 rounded-full hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors flex items-center justify-center cursor-pointer"
                       title="Options Menu"
                     >
                       <MoreVertical className="w-4 h-4" />
@@ -563,7 +565,7 @@ export default function CircleView({
             {[
               { id: 'add', label: 'Add Guardian', icon: <Plus className="w-5 h-5 text-[#5B4BFF] stroke-[2.5]" />, action: () => setShowAddModal(true) },
               { id: 'invite', label: 'Invite', icon: <Link2 className="w-5 h-5 text-emerald-500 stroke-[2.5]" />, action: () => handleQuickAction('invite') },
-              { id: 'share', label: 'Share Live', icon: <Share2 className="w-5 h-5 text-indigo-550 text-indigo-500 stroke-[2.5]" />, action: () => handleQuickAction('share') },
+              { id: 'share', label: 'Share Live', icon: <Share2 className="w-5 h-5 text-indigo-500 text-indigo-500 stroke-[2.5]" />, action: () => handleQuickAction('share') },
               { id: 'permissions', label: 'Manage Perms', icon: <Settings className="w-5 h-5 text-slate-500 stroke-[2.5]" />, action: () => handleQuickAction('permissions') }
             ].map(action => (
               <button

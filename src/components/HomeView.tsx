@@ -340,7 +340,7 @@ export default function HomeView({
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="w-full p-4 bg-emerald-50 border border-emerald-250 text-emerald-700 font-extrabold text-center rounded-2xl font-mono text-xs uppercase tracking-widest flex flex-col items-center justify-center gap-1.5 animate-pulse"
+              className="w-full p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 font-extrabold text-center rounded-2xl font-mono text-xs uppercase tracking-widest flex flex-col items-center justify-center gap-1.5 animate-pulse"
             >
               <div className="flex items-center gap-1.5 justify-center">
                 <ShieldCheck className="w-4.5 h-4.5 text-emerald-600 stroke-[3]" />
@@ -447,7 +447,7 @@ export default function HomeView({
             >
               {/* Warning Threshold */}
               <div className="space-y-2 text-left">
-                <label className="text-[10px] font-black text-slate-450 uppercase tracking-widest font-mono block">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono block">
                   Warning Threshold
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -479,7 +479,7 @@ export default function HomeView({
 
               {/* Current Status */}
               <div className="space-y-2 text-left">
-                <label className="text-[10px] font-black text-slate-450 uppercase tracking-widest font-mono block">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono block">
                   Current Status
                 </label>
 
@@ -638,7 +638,7 @@ export default function HomeView({
                                       const body = `ENDLIF Safety Alert: No check-in has been received from ${profileName} for ${missedDaysCount} days. Please check on them immediately.`;
                                       SMSFallbackService.triggerDeviceSms(contact, body);
                                     }}
-                                    className="text-[9px] font-mono bg-slate-800 hover:bg-slate-750 text-slate-200 px-2 py-1 rounded-md font-bold transition-all cursor-pointer flex items-center gap-1 border border-slate-700"
+                                    className="text-[9px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded-md font-bold transition-all cursor-pointer flex items-center gap-1 border border-slate-700"
                                     title="Open native device SMS app"
                                   >
                                     <MessageSquare className="w-2.5 h-2.5 text-sky-400" />
@@ -659,7 +659,7 @@ export default function HomeView({
                                         });
                                         window.location.assign(url);
                                       }}
-                                      className="text-[9px] font-mono bg-slate-800 hover:bg-slate-750 text-slate-200 px-2 py-1 rounded-md font-bold transition-all cursor-pointer flex items-center gap-1 border border-slate-700"
+                                      className="text-[9px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded-md font-bold transition-all cursor-pointer flex items-center gap-1 border border-slate-700"
                                       title="Draft email alert"
                                     >
                                       <Mail className="w-2.5 h-2.5 text-indigo-400" />
@@ -716,7 +716,7 @@ export default function HomeView({
                     </div>
                   </div>
                 ) : (
-                  <div className="bg-slate-850/60 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                  <div className="bg-slate-800/60 border border-slate-800 rounded-2xl p-4 space-y-2.5">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                       <span className="text-xs font-black text-emerald-400 uppercase tracking-wider font-mono">
@@ -731,8 +731,8 @@ export default function HomeView({
               </div>
 
               {/* Last Check-in Info */}
-              <div className="bg-slate-850/60 border border-slate-800 rounded-2xl p-4 space-y-2">
-                <label className="text-[10px] font-black text-slate-450 uppercase tracking-widest font-mono block">
+              <div className="bg-slate-800/60 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono block">
                   Last Check-in Record
                 </label>
                 <div className="text-[11px] text-slate-200 font-mono flex items-center justify-between">
@@ -901,9 +901,9 @@ export default function HomeView({
       {/* Voice Assistant Futuristic Shortcut */}
       <div 
         onClick={() => setScreen('assistant')}
-        className="w-full bg-slate-900 border border-slate-800 rounded-[24px] p-5 flex items-center gap-4 cursor-pointer hover:bg-slate-850 transition-all shadow-md group relative overflow-hidden text-slate-100"
+        className="w-full bg-slate-900 border border-slate-800 rounded-[24px] p-5 flex items-center gap-4 cursor-pointer hover:bg-slate-800 transition-all shadow-md group relative overflow-hidden text-slate-100"
       >
-        <div className="absolute right-0 top-0 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl group-hover:bg-blue-550/20 transition-all" />
+        <div className="absolute right-0 top-0 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl group-hover:bg-blue-500/20 transition-all" />
         
         <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center group-hover:scale-105 transition-transform shrink-0 shadow-md border border-indigo-400/30">
           <BrainCircuit className="w-6 h-6 animate-pulse text-blue-200" />

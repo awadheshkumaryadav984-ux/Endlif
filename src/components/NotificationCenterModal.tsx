@@ -60,6 +60,15 @@ export default function NotificationCenterModal({
   const [activeTab, setActiveTab] = useState<'history' | 'devices' | 'test'>('history');
   const [categoryFilter, setCategoryFilter] = useState<'all' | NotificationCategory>('all');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   // Push & Devices state
   const [pushStatus, setPushStatus] = useState<{
     supported: boolean;
@@ -279,7 +288,12 @@ export default function NotificationCenterModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[110] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="notification-center-title"
+          className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+        >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -293,7 +307,7 @@ export default function NotificationCenterModal({
                   <Bell className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-black text-slate-900 leading-tight">
+                  <h2 id="notification-center-title" className="text-base font-black text-slate-900 leading-tight">
                     Notification Center &amp; FCM
                   </h2>
                   <p className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">
@@ -305,6 +319,7 @@ export default function NotificationCenterModal({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Close notification center"
                 className="w-8 h-8 rounded-full bg-slate-200/70 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
                 title="Close Notification Center"
               >

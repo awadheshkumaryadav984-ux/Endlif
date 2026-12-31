@@ -679,14 +679,14 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 <button
                   type="button"
                   onClick={() => setShowSettings(false)}
-                  className="flex-1 h-10 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-900 hover:bg-slate-850 cursor-pointer border border-slate-800"
+                  className="flex-1 h-10 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-900 hover:bg-slate-800 cursor-pointer border border-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveNumbers}
-                  className="flex-1 h-10 rounded-xl text-[10px] font-black uppercase tracking-wider text-white bg-indigo-650 hover:bg-indigo-600 cursor-pointer shadow-md shadow-indigo-950/40"
+                  className="flex-1 h-10 rounded-xl text-[10px] font-black uppercase tracking-wider text-white bg-indigo-600 hover:bg-indigo-600 cursor-pointer shadow-md shadow-indigo-950/40"
                 >
                   Save Configuration
                 </button>
@@ -741,7 +741,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                   setAiLookupQuery(chip);
                   handleAchyutaHelplineLookup(chip);
                 }}
-                className="whitespace-nowrap px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 text-[9.5px] font-sans transition-all cursor-pointer shrink-0"
+                className="whitespace-nowrap px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[9.5px] font-sans transition-all cursor-pointer shrink-0"
               >
                 {chip}
               </button>
@@ -758,7 +758,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 if (e.key === 'Enter') handleAchyutaHelplineLookup();
               }}
               placeholder="e.g. Rome Italy emergency police number..."
-              className="w-full bg-slate-950 border border-slate-750 rounded-xl py-2 pl-3.5 pr-20 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-sans"
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl py-2 pl-3.5 pr-20 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-sans"
             />
             <button
               type="button"
@@ -786,7 +786,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 exit={{ opacity: 0, y: -6 }}
                 className="bg-slate-950 border border-indigo-900/60 rounded-2xl p-4 space-y-2.5 shadow-inner"
               >
-                <div className="flex items-center justify-between border-b border-slate-850 pb-1.5">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                   <span className="text-[10px] font-mono text-indigo-300 font-bold uppercase flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-indigo-400" />
                     Verified Helpline Intelligence
@@ -805,7 +805,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 </div>
 
                 {aiLookupResult.groundingSources && aiLookupResult.groundingSources.length > 0 && (
-                  <div className="pt-2 border-t border-slate-850 flex items-center gap-1.5 flex-wrap">
+                  <div className="pt-2 border-t border-slate-800 flex items-center gap-1.5 flex-wrap">
                     <span className="text-[9px] font-mono text-slate-400 uppercase font-bold">Verified Citations:</span>
                     {aiLookupResult.groundingSources.map((s: any, sIdx: number) => (
                       <a
@@ -813,7 +813,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                         href={s.uri}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-750 text-[9.5px] text-blue-300 font-mono transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[9.5px] text-blue-300 font-mono transition-colors"
                       >
                         <ExternalLink className="w-2.5 h-2.5 text-blue-400" />
                         <span className="truncate max-w-[120px]">{s.title || "Source"}</span>
@@ -1037,7 +1037,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
             <button
               type="button"
               onClick={() => triggerCallSimulation('Disaster Response Helpline', disasterNum)}
-              className="bg-slate-950/80 border border-slate-850 hover:border-indigo-500/50 rounded-2xl p-3.5 text-left transition-all active:scale-[0.98] cursor-pointer group flex flex-col justify-between space-y-3 shadow-md hover:shadow-indigo-950/20"
+              className="bg-slate-950/80 border border-slate-800 hover:border-indigo-500/50 rounded-2xl p-3.5 text-left transition-all active:scale-[0.98] cursor-pointer group flex flex-col justify-between space-y-3 shadow-md hover:shadow-indigo-950/20"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
@@ -1058,7 +1058,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 <span className="text-sm font-black text-indigo-400 font-mono tracking-wider">
                   {disasterNum}
                 </span>
-                <span className="text-[9px] font-black uppercase text-white bg-indigo-600 hover:bg-indigo-550 px-3 py-1 rounded-lg transition-colors flex items-center gap-1 shadow-sm">
+                <span className="text-[9px] font-black uppercase text-white bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded-lg transition-colors flex items-center gap-1 shadow-sm">
                   <Phone className="w-3 h-3 fill-white" /> TAP TO CALL
                 </span>
               </div>
@@ -1083,7 +1083,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
             Live GPS telemetry, nearby emergency points, and navigation assistance.
           </p>
 
-          <div className="bg-slate-950/80 border border-slate-850 rounded-2xl p-4.5 space-y-4">
+          <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4.5 space-y-4">
             
             {/* Live Location Grid */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-900 pb-3 gap-2.5">
@@ -1119,7 +1119,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 <button
                   type="button"
                   onClick={handleShareLocation}
-                  className="h-8 bg-indigo-600 hover:bg-indigo-550 text-white text-[9px] font-black uppercase tracking-wider px-3.5 rounded-lg transition-all active:scale-95 cursor-pointer shadow-md flex items-center gap-1.5"
+                  className="h-8 bg-indigo-600 hover:bg-indigo-500 text-white text-[9px] font-black uppercase tracking-wider px-3.5 rounded-lg transition-all active:scale-95 cursor-pointer shadow-md flex items-center gap-1.5"
                 >
                   <Share2 className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>[ SHARE LOCATION ]</span>
@@ -1129,7 +1129,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
 
             {/* Embedded maps visual interface inside Live Safety Intelligence */}
             {hasValidKey ? (
-              <div className="w-full h-44 rounded-xl overflow-hidden border border-slate-850 relative shadow-inner">
+              <div className="w-full h-44 rounded-xl overflow-hidden border border-slate-800 relative shadow-inner">
                 <APIProvider apiKey={API_KEY} version="weekly">
                   <Map
                     center={mapCenter}
@@ -1152,7 +1152,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                 </APIProvider>
               </div>
             ) : (
-              <div className="w-full h-44 bg-slate-900/80 rounded-xl overflow-hidden border border-slate-850 relative shadow-inner flex flex-col items-center justify-center p-3">
+              <div className="w-full h-44 bg-slate-900/80 rounded-xl overflow-hidden border border-slate-800 relative shadow-inner flex flex-col items-center justify-center p-3">
                 <div className="absolute w-28 h-28 rounded-full border border-indigo-500/10 flex items-center justify-center animate-pulse">
                   <div className="w-16 h-16 rounded-full border border-dashed border-indigo-400/15"></div>
                 </div>
@@ -1366,7 +1366,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
               </div>
 
               {/* Navigation Tabs */}
-              <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-850">
+              <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
                 {[
                   { id: 'standard', label: 'Standard', icon: Share2 },
                   { id: 'guardians', label: 'Guardians', icon: Users },
@@ -1399,7 +1399,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                   <button
                     type="button"
                     onClick={handleNativeShare}
-                    className="w-full h-11 bg-linear-to-r from-indigo-600 to-purple-600 hover:from-indigo-550 hover:to-purple-550 text-white rounded-xl font-black text-xs uppercase tracking-wider transition-all active:scale-98 shadow-md flex items-center justify-center gap-2 cursor-pointer border border-indigo-400/30"
+                    className="w-full h-11 bg-linear-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl font-black text-xs uppercase tracking-wider transition-all active:scale-98 shadow-md flex items-center justify-center gap-2 cursor-pointer border border-indigo-400/30"
                   >
                     <Smartphone className="w-4 h-4 stroke-[2.5]" />
                     <span>Open Native Device Share Sheet</span>
@@ -1474,7 +1474,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                       rel="noreferrer noopener"
                       className="h-12 bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-slate-500/50 rounded-xl p-2 flex items-center gap-2.5 transition-all text-left group cursor-pointer"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-slate-850 border border-slate-700 flex items-center justify-center text-slate-300 group-hover:scale-105 transition-transform shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 group-hover:scale-105 transition-transform shrink-0">
                         <Compass className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
@@ -1511,7 +1511,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                     {savedCircleContacts.map((contact) => (
                       <div
                         key={contact.id}
-                        className="bg-slate-950/80 border border-slate-850 rounded-2xl p-3 flex items-center justify-between gap-3"
+                        className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className="text-xl shrink-0">{contact.avatar || '👤'}</span>
@@ -1551,7 +1551,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                       sendDirectSms();
                       triggerNotification('DISPATCHING LOCATION ALERT TO ALL GUARDIANS');
                     }}
-                    className="w-full h-10 bg-red-650 hover:bg-red-600 text-white rounded-xl font-bold text-[10.5px] uppercase tracking-wider transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2 border border-red-500/30"
+                    className="w-full h-10 bg-red-600 hover:bg-red-600 text-white rounded-xl font-bold text-[10.5px] uppercase tracking-wider transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2 border border-red-500/30"
                   >
                     <ShieldAlert className="w-4 h-4" />
                     <span>Broadcast Location to All Guardians</span>
@@ -1562,7 +1562,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
               {/* Tab 3: Continuous Live GPS Beacon */}
               {activeShareTab === 'beacon' && (
                 <div className="space-y-3.5 pt-1 text-center">
-                  <div className="bg-slate-950/80 border border-slate-850 rounded-2xl p-4 space-y-3">
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-3">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-all ${
                         isLiveSharing
@@ -1602,7 +1602,7 @@ export default function ResourcesView({ contacts = [] }: { contacts?: any[] }) {
                           <button
                             type="button"
                             onClick={() => copyToClipboard(getLiveBeaconUrl(), 'beacon')}
-                            className="h-7 px-2 bg-indigo-600 hover:bg-indigo-550 text-white rounded-lg text-[8.5px] font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+                            className="h-7 px-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[8.5px] font-bold uppercase tracking-wider shrink-0 cursor-pointer"
                           >
                             {copiedItem === 'beacon' ? 'Copied' : 'Copy'}
                           </button>

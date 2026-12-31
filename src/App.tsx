@@ -268,11 +268,11 @@ export default function App() {
       case 'home':
         return 'Endlif';
       case 'circle':
-        return 'Circle Tracker';
+        return 'Safety Circle';
       case 'resources':
-        return 'Help';
+        return 'Emergency Help';
       case 'assistant':
-        return 'Assistant AI';
+        return 'Achyuta AI';
       case 'account':
         return 'Safety Profile';
       default:
@@ -329,15 +329,20 @@ export default function App() {
     }
   };
 
-  const isDarkBackgroundScreen = screen === 'resources';
+  const showAmbientMesh = screen === 'resources';
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div
-      className={`min-h-screen flex flex-col font-sans overflow-x-hidden transition-all duration-500 relative ${
-        isDarkBackgroundScreen ? 'bg-[#05050e] text-slate-100' : 'bg-slate-50 text-slate-800'
-      }`}
-    >
+    <div className="min-h-screen flex flex-col font-sans overflow-x-hidden transition-colors duration-300 relative bg-[#07090f] text-slate-100">
+      {/* Subtle top obsidian ambient radial highlight */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[360px] z-0"
+        style={{
+          background:
+            'radial-gradient(60% 100% at 50% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(7, 9, 15, 0) 75%)',
+        }}
+      />
       {!isOnline && (
         <div
           role="alert"
@@ -346,14 +351,14 @@ export default function App() {
           <span>Offline mode — cloud alerts cannot be sent. Use direct cellular call or SMS.</span>
           <a
             href="tel:112"
-            className="shrink-0 bg-white text-amber-800 px-2.5 py-1 rounded-lg font-black text-[11px] hover:bg-amber-50"
+            className="shrink-0 bg-white text-amber-900 px-2.5 py-1 rounded-lg font-black text-[11px] hover:bg-amber-50"
           >
             Call 112
           </a>
         </div>
       )}
       <AnimatePresence>
-        {isDarkBackgroundScreen && (
+        {showAmbientMesh && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -438,7 +443,7 @@ export default function App() {
           profileName={profile.name}
           profileGender={profile.gender}
           avatar={avatar}
-          isDark={isDarkBackgroundScreen}
+          isDark={true}
         />
       )}
 
