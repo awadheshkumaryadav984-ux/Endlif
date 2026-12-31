@@ -4,7 +4,7 @@ import path from "path";
 import fs from "fs";
 import dotenv from "dotenv";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 import { initializeApp as initializeAdminApp, getApps as getAdminApps, getApp as getAdminApp, cert, applicationDefault, App as AdminApp, ServiceAccount } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";

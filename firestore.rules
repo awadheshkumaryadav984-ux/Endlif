@@ -227,7 +227,8 @@ service cloud.firestore {
           && isEmailVerified()
           && isValidUserPrivateProfile(incoming())
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
         allow update: if isValidId(userId)
           && isValidId(docId)
           && isOwner(userId)
@@ -250,7 +251,8 @@ service cloud.firestore {
           && isEmailVerified()
           && isValidDeviceToken(incoming())
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
         allow update: if isValidId(userId)
           && isValidId(tokenId)
           && isOwner(userId)
@@ -273,7 +275,8 @@ service cloud.firestore {
           && isEmailVerified()
           && isValidCircleMember(incoming())
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
         allow update: if isValidId(userId)
           && isValidId(memberId)
           && isOwner(userId)
@@ -296,7 +299,8 @@ service cloud.firestore {
           && isEmailVerified()
           && isValidCheckInStatus(incoming())
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
         allow update: if isValidId(userId)
           && isValidId(statusId)
           && isOwner(userId)
@@ -319,7 +323,8 @@ service cloud.firestore {
           && isEmailVerified()
           && isValidNotificationItem(incoming())
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
         allow update: if isValidId(userId)
           && isValidId(notificationId)
           && isOwner(userId)

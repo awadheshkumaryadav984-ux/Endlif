@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, ShieldAlert, X } from 'lucide-react';
 import { Contact, EndlifNotificationItem, Screen } from './types';
@@ -6,14 +6,9 @@ import { INITIAL_CONTACTS } from './data';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
 import HomeView from './components/HomeView';
-import CircleView from './components/CircleView';
-import ResourcesView from './components/ResourcesView';
-import AssistantView from './components/AssistantView';
 import SosView from './components/SosView';
-import AccountView from './components/AccountView';
 import { AvatarConfig } from './components/ThreeDAvatar';
 import PlexusBackground from './components/PlexusBackground';
-import NotificationCenterModal from './components/NotificationCenterModal';
 import { SecureStorage } from './utils/security';
 import { useFirebaseAuth } from './contexts/FirebaseContext';
 import { WebPushManager } from './services/WebPushManager';
@@ -21,6 +16,12 @@ import { NotificationHistoryService } from './services/NotificationHistoryServic
 import { SafetyCircleManager } from './services/SafetyCircleManager';
 import { DailyCheckInManager } from './services/DailyCheckInManager';
 import { getActiveHelplines } from './data/emergencyHelplines';
+
+const CircleView = lazy(() => import('./components/CircleView'));
+const ResourcesView = lazy(() => import('./components/ResourcesView'));
+const AssistantView = lazy(() => import('./components/AssistantView'));
+const AccountView = lazy(() => import('./components/AccountView'));
+const NotificationCenterModal = lazy(() => import('./components/NotificationCenterModal'));
 
 export default function App() {
   const { user } = useFirebaseAuth();
@@ -480,7 +481,15 @@ export default function App() {
               transition={{ duration: 0.15 }}
               className="flex-1 w-full"
             >
-              {renderActiveScreen()}
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center py-24 text-xs font-mono text-slate-400">
+                    Loading view…
+                  </div>
+                }
+              >
+                {renderActiveScreen()}
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -490,13 +499,17 @@ export default function App() {
       <BottomNav activeScreen={screen} setScreen={setScreen} />
 
       {/* Categorized Notification History, Push Setup & Dev Test Center */}
-      <NotificationCenterModal
-        isOpen={isNotificationModalOpen}
-        onClose={() => setIsNotificationModalOpen(false)}
-        notifications={notifications}
-        onNavigate={handleNotificationNavigation}
-        contacts={contacts}
-      />
+      {isNotificationModalOpen && (
+        <Suspense fallback={null}>
+          <NotificationCenterModal
+            isOpen={isNotificationModalOpen}
+            onClose={() => setIsNotificationModalOpen(false)}
+            notifications={notifications}
+            onNavigate={handleNotificationNavigation}
+            contacts={contacts}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
