@@ -199,7 +199,7 @@ export class FCMService {
       return {
         success: false,
         isSimulation: false,
-        error: 'Sign in with Google first to dispatch FCM push notifications.',
+        error: 'Please sign in first (Quick Start, Email, or Google) to send Safety Alerts.',
       };
     }
 

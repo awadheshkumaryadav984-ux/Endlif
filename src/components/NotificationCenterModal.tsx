@@ -216,7 +216,7 @@ export default function NotificationCenterModal({
     mode: 'self' | 'self_delayed' | 'sos_circle' | 'missed_checkin' | 'invalid_token'
   ) => {
     if (!user) {
-      setTestResultLog('Sign in with Google first (Push & Devices tab) to run authenticated FCM tests.');
+      setTestResultLog('Sign in first (Quick Start, Email, or Google) to run push notification tests.');
       return;
     }
 
@@ -684,7 +684,7 @@ export default function NotificationCenterModal({
                             ? 'Registering...'
                             : pushStatus.currentToken
                             ? 'Sync Device Token'
-                            : 'Enable Web Push'}
+                            : 'Enable Safety Alerts'}
                         </span>
                       </button>
 

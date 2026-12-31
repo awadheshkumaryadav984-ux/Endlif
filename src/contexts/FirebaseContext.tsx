@@ -74,6 +74,8 @@ function formatAuthError(err: any): string {
       return 'Please enter a valid email address.';
     case 'auth/requires-recent-login':
       return 'For security, please sign out and sign in again before deleting your account.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/network-request-failed':
       return 'Network unavailable. Check your connection and try again.';
     default:

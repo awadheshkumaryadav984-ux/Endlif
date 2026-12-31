@@ -173,7 +173,7 @@ class WebPushManagerClass {
       return {
         success: false,
         permission: status.permission,
-        error: 'Please sign in with Google first so this device token can be securely linked to your ENDLIF account.',
+        error: 'Please sign in first (Quick Start, Email, or Google) to enable Safety Alerts on this device.',
       };
     }
 
