@@ -369,6 +369,28 @@ async function startServer() {
     })
   );
 
+  // Allowlisted CORS for cross-origin Vercel frontend -> Cloud Run API calls
+  const allowedOrigins = new Set<string>(
+    [
+      ...(process.env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()),
+      (process.env.APP_URL || "").trim(),
+    ].filter(Boolean)
+  );
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      res.setHeader("Access-Control-Max-Age", "86400");
+    }
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(origin && allowedOrigins.has(origin) ? 204 : 403);
+    }
+    next();
+  });
+
   app.use(express.json({ limit: "256kb" }));
 
   const globalApiLimiter = rateLimit({
@@ -2058,6 +2080,43 @@ async function startServer() {
     sosIncidents,
     userActiveSos,
   });
+
+  // Authenticated Cloud Scheduler endpoint (for multi-instance / scale-to-zero Cloud Run)
+  app.post("/api/internal/cron/evaluate-checkins", asyncHandler(async (req, res) => {
+    const expectedSecret = (process.env.CRON_SECRET || "").trim();
+    if (!expectedSecret) {
+      return res.status(503).json({
+        success: false,
+        error: "CRON_SECRET is not configured on this server.",
+      });
+    }
+
+    const authHeader = req.headers.authorization || "";
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const provided = String(req.headers["x-cron-secret"] || bearer || "");
+
+    const expectedBuf = Buffer.from(expectedSecret, "utf8");
+    const providedBuf = Buffer.from(provided, "utf8");
+    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+      return res.status(401).json({ success: false, error: "Invalid cron secret." });
+    }
+
+    let evaluated = 0;
+    let triggered = 0;
+    for (const [userId, monitor] of checkInMonitors.entries()) {
+      if (monitor.isSimulation) continue;
+      evaluated++;
+      const result = await evaluateCheckInMonitor(userId, monitor, false);
+      if (result.triggered) triggered++;
+    }
+
+    res.json({
+      success: true,
+      evaluated,
+      triggered,
+      timestamp: new Date().toISOString(),
+    });
+  }));
 
   setInterval(async () => {
     for (const [userId, monitor] of checkInMonitors.entries()) {
