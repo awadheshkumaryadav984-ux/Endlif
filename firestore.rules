@@ -187,10 +187,10 @@ service cloud.firestore {
     }
 
     function isAuthorizedIncidentReader(data) {
-      return isEmailVerified() && (
+      return isSignedIn() && (
         data.ownerUid == request.auth.uid
         || request.auth.uid in data.authorizedUids
-        || (request.auth.token.email is string && request.auth.token.email.lower() in data.authorizedEmails)
+        || (isEmailVerified() && request.auth.token.email is string && request.auth.token.email.lower() in data.authorizedEmails)
       );
     }
 
@@ -199,32 +199,29 @@ service cloud.firestore {
     // =========================================================================
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isSignedIn() && isEmailVerified();
+      allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId)
         && isOwner(userId)
-        && isEmailVerified()
         && isValidUserPublicProfile(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isOwner(userId)
-        && isEmailVerified()
         && isValidUserPublicProfile(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       // Owner-isolated PII Profile
       match /private/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
-        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(docId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidUserPrivateProfile(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -232,23 +229,21 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && isValidId(docId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidUserPrivateProfile(incoming())
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'dob', 'gender', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
       }
 
       // Registered FCM Web Push Device Tokens
       match /deviceTokens/{tokenId} {
-        allow get: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
-        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow get: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(tokenId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidDeviceToken(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -256,23 +251,21 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && isValidId(tokenId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidDeviceToken(incoming())
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'userAgent', 'email', 'active', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(tokenId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
       }
 
       // Safety Circle Contacts
       match /circleMembers/{memberId} {
-        allow get: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
-        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow get: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(memberId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidCircleMember(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -280,23 +273,21 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && isValidId(memberId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidCircleMember(incoming())
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'phone', 'email', 'memberUid', 'optedIntoEmergency', 'consentGiven', 'preferredChannel', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(memberId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
       }
 
       // Daily Safety Check-In Status
       match /checkInStatus/{statusId} {
-        allow get: if isValidId(userId) && isValidId(statusId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
-        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow get: if isValidId(userId) && isValidId(statusId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(statusId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidCheckInStatus(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -304,23 +295,21 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && isValidId(statusId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidCheckInStatus(incoming())
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['thresholdDays', 'lastCheckInTimestamp', 'isSimulation', 'updatedAt']);
-        allow delete: if false;
+        allow delete: if isValidId(userId) && isValidId(statusId) && isOwner(userId);
       }
 
       // Categorized Notification History
       match /notifications/{notificationId} {
-        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
-        allow list: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(notificationId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidNotificationItem(incoming())
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -328,13 +317,12 @@ service cloud.firestore {
         allow update: if isValidId(userId)
           && isValidId(notificationId)
           && isOwner(userId)
-          && isEmailVerified()
           && isValidNotificationItem(incoming())
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && isEmailVerified() && (resource == null || existing().ownerUid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && (resource == null || existing().ownerUid == request.auth.uid);
       }
     }
 
@@ -344,7 +332,6 @@ service cloud.firestore {
       allow list: if isAuthorizedIncidentReader(existing());
       allow create: if isValidId(incidentId)
         && isSignedIn()
-        && isEmailVerified()
         && isValidSosIncident(incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().status == 'active'
@@ -353,7 +340,6 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
       allow update: if isValidId(incidentId)
         && isSignedIn()
-        && isEmailVerified()
         && isValidSosIncident(incoming())
         && existing().ownerUid == request.auth.uid
         && incoming().ownerUid == existing().ownerUid

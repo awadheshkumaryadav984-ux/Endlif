@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF EmailFallbackService
  * Universal Fallback Channel: Direct and Gateway Email.
@@ -44,7 +45,7 @@ export class EmailFallbackService {
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
-      const response = await fetch('/api/notifications/email', {
+      const response = await fetch(apiUrl('/api/notifications/email'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -138,7 +139,7 @@ export class EmailFallbackService {
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
-      const response = await fetch('/api/notifications/email', {
+      const response = await fetch(apiUrl('/api/notifications/email'), {
         method: 'POST',
         headers,
         body: JSON.stringify({

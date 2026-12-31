@@ -178,11 +178,27 @@ export function createPersistenceStore(params: {
     }
   }
 
+  async function deleteUserData(uid: string): Promise<void> {
+    const db = getDb();
+    if (!db || !uid) return;
+    try {
+      await Promise.allSettled([
+        db.collection(COLLECTIONS.TOKENS).doc(uid).delete(),
+        db.collection(COLLECTIONS.CHECKINS).doc(uid).delete(),
+      ]);
+      lastError = undefined;
+    } catch (err: any) {
+      markError(err);
+      console.warn("[Persistence] Failed to delete user data:", lastError);
+    }
+  }
+
   return {
     getStatus,
     saveTokens,
     saveCheckInMonitor,
     saveSosIncident,
+    deleteUserData,
     hydrateAll,
   };
 }

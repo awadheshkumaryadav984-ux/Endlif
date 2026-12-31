@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF SosService
  * Manages the client-side lifecycle of an Emergency SOS session:
@@ -54,7 +55,7 @@ export class SosService {
     };
 
     const headers = await getAuthHeaders();
-    const response = await fetch('/api/sos/activate', {
+    const response = await fetch(apiUrl('/api/sos/activate'), {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
@@ -144,7 +145,7 @@ export class SosService {
     accuracy?: number;
   }): Promise<{ mapsUrl: string; updatedAt: string }> {
     const headers = await getAuthHeaders();
-    const response = await fetch('/api/sos/location', {
+    const response = await fetch(apiUrl('/api/sos/location'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -193,7 +194,7 @@ export class SosService {
     channel?: 'sms' | 'fcm' | 'all';
   }): Promise<SosContactNotification> {
     const headers = await getAuthHeaders();
-    const response = await fetch('/api/sos/retry-notification', {
+    const response = await fetch(apiUrl('/api/sos/retry-notification'), {
       method: 'POST',
       headers,
       body: JSON.stringify(params),
@@ -216,7 +217,7 @@ export class SosService {
     reason?: string;
   }): Promise<SosIncident> {
     const headers = await getAuthHeaders();
-    const response = await fetch('/api/sos/cancel', {
+    const response = await fetch(apiUrl('/api/sos/cancel'), {
       method: 'POST',
       headers,
       body: JSON.stringify(params),
@@ -270,7 +271,7 @@ export class SosService {
   static async fetchIncident(incidentId: string): Promise<{ incident: SosIncident | null; error?: string }> {
     try {
       const headers = await getAuthHeaders();
-      const response = await fetch(`/api/sos/incident/${encodeURIComponent(incidentId)}`, {
+      const response = await fetch(apiUrl(`/api/sos/incident/${encodeURIComponent(incidentId)}`), {
         headers,
       });
 

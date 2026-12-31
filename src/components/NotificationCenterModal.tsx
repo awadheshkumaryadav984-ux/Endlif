@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -117,7 +118,7 @@ export default function NotificationCenterModal({
         try {
           const idToken = await getIdToken();
           if (idToken) {
-            const resp = await fetch('/api/fcm/tokens/list', {
+            const resp = await fetch(apiUrl('/api/fcm/tokens/list'), {
               headers: { Authorization: `Bearer ${idToken}` },
             });
             const data = await resp.json();
@@ -238,7 +239,7 @@ export default function NotificationCenterModal({
       const delayMs = mode === 'self_delayed' ? 5000 : 0;
       if (delayMs > 0) setCountdownSec(5);
 
-      const resp = await fetch('/api/fcm/test', {
+      const resp = await fetch(apiUrl('/api/fcm/test'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -326,7 +327,7 @@ export default function NotificationCenterModal({
                     Notification Center
                   </h2>
                   <p className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
-                    {unreadCount} unread • Web Push HTTP v1
+                    {unreadCount} unread • Safety Alerts
                   </p>
                 </div>
               </div>
@@ -574,30 +575,26 @@ export default function NotificationCenterModal({
                       <p className="text-[10px] text-rose-400 font-mono">{authError}</p>
                     )}
                     <p className="text-[10px] text-slate-400 leading-relaxed">
-                      Bind your device push tokens to your verified Firebase account so Safety Circle alerts arrive reliably.
+                      {user?.isAnonymous
+                        ? 'You are using Guest mode. Alerts work on this device — add an email or Google account anytime to sync across phones.'
+                        : 'Your device is linked to your Endlif account so Safety Circle alerts arrive reliably.'}
                     </p>
                   </div>
 
-                  {/* Push Diagnostic Card */}
+                  {/* Safety Alerts Setup Card */}
                   <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 space-y-3">
                     <div>
                       <h3 className="text-xs font-black text-slate-100">
-                        Browser Push Diagnostics
+                        Safety Alerts on This Device
                       </h3>
                       <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                        Firebase Cloud Messaging (FCM) delivers SOS alerts and missed check-in escalations even when this tab is in the background.
+                        Allow notifications so SOS alerts and missed check-in warnings reach you even when Endlif is in the background.
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
                       <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
-                        <span className="text-slate-500 block">Browser Support</span>
-                        <span className={`font-black ${pushStatus.supported ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {pushStatus.supported ? 'Supported' : 'Unsupported'}
-                        </span>
-                      </div>
-                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
-                        <span className="text-slate-500 block">Permission</span>
+                        <span className="text-slate-500 block">Alerts Status</span>
                         <span
                           className={`font-black uppercase ${
                             pushStatus.permission === 'granted'
@@ -607,21 +604,35 @@ export default function NotificationCenterModal({
                               : 'text-amber-400'
                           }`}
                         >
-                          {pushStatus.permission}
+                          {pushStatus.permission === 'granted'
+                            ? 'Enabled'
+                            : pushStatus.permission === 'denied'
+                            ? 'Blocked'
+                            : 'Not Enabled'}
                         </span>
                       </div>
                       <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
-                        <span className="text-slate-500 block">VAPID Public Key</span>
-                        <span className={`font-black ${pushStatus.vapidConfigured ? 'text-emerald-400' : 'text-amber-400'}`}>
-                          {pushStatus.vapidConfigured ? 'Configured' : 'Missing Key'}
+                        <span className="text-slate-500 block">Device Readiness</span>
+                        <span className={`font-black ${pushStatus.supported ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {pushStatus.supported ? 'Ready' : 'Unsupported'}
                         </span>
                       </div>
-                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
-                        <span className="text-slate-500 block">This Device Token</span>
-                        <span className="font-black text-slate-200 truncate block">
-                          {pushStatus.currentToken ? maskFcmToken(pushStatus.currentToken) : 'Not Registered'}
-                        </span>
-                      </div>
+                      {import.meta.env.DEV && (
+                        <>
+                          <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                            <span className="text-slate-500 block">VAPID Public Key</span>
+                            <span className={`font-black ${pushStatus.vapidConfigured ? 'text-emerald-400' : 'text-amber-400'}`}>
+                              {pushStatus.vapidConfigured ? 'Configured' : 'Missing Key'}
+                            </span>
+                          </div>
+                          <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                            <span className="text-slate-500 block">This Device Token</span>
+                            <span className="font-black text-slate-200 truncate block">
+                              {pushStatus.currentToken ? maskFcmToken(pushStatus.currentToken) : 'Not Registered'}
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {!pushStatus.supported && pushStatus.unsupportedReason && (

@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF EmergencyAlertManager
  * Creates, evaluates, dispatches, and tracks Emergency Safety Alerts.
@@ -228,12 +229,12 @@ class EmergencyAlertManagerClass {
   }
 
   private async syncAlertWithBackend(alert: EmergencySafetyAlert) {
-    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return;
+    if (!auth.currentUser?.uid) return;
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const idToken = await auth.currentUser.getIdToken().catch(() => null);
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      await fetch('/api/alerts/sync', {
+      await fetch(apiUrl('/api/alerts/sync'), {
         method: 'POST',
         headers,
         body: JSON.stringify({ alertId: alert.id, status: alert.status }),

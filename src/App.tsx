@@ -22,6 +22,7 @@ const ResourcesView = lazy(() => import('./components/ResourcesView'));
 const AssistantView = lazy(() => import('./components/AssistantView'));
 const AccountView = lazy(() => import('./components/AccountView'));
 const NotificationCenterModal = lazy(() => import('./components/NotificationCenterModal'));
+const OnboardingModal = lazy(() => import('./components/OnboardingModal'));
 
 export default function App() {
   const { user } = useFirebaseAuth();
@@ -42,6 +43,9 @@ export default function App() {
 
   const [decoyModeActive, setDecoyModeActive] = useState<boolean>(
     () => localStorage.getItem('endlif_decoy_active') === 'true'
+  );
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+    () => typeof window !== 'undefined' && localStorage.getItem('endlif_onboarding_complete') !== 'true'
   );
   const [unifiedNumber, setUnifiedNumber] = useState<string>(
     () => getActiveHelplines().numbers.unified
@@ -507,6 +511,18 @@ export default function App() {
             notifications={notifications}
             onNavigate={handleNotificationNavigation}
             contacts={contacts}
+          />
+        </Suspense>
+      )}
+
+      {/* First-run 1-screen onboarding (Name, Country, optional Email / Guest / Google) */}
+      {showOnboarding && (
+        <Suspense fallback={null}>
+          <OnboardingModal
+            onComplete={({ name }) => {
+              setProfile((prev) => ({ ...prev, name }));
+              setShowOnboarding(false);
+            }}
           />
         </Suspense>
       )}

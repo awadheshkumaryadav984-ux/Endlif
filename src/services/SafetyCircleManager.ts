@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF SafetyCircleManager
  * Manages trusted guardians, enforces E.164 phone standard, ensures privacy storage,
@@ -189,7 +190,7 @@ export class SafetyCircleManager {
 
     this.saveContacts(filtered);
 
-    if (removedId && auth.currentUser?.uid && auth.currentUser.emailVerified) {
+    if (removedId && auth.currentUser?.uid) {
       const safeId = removedId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
       const path = `users/${auth.currentUser.uid}/circleMembers/${safeId}`;
       deleteDoc(doc(db, 'users', auth.currentUser.uid, 'circleMembers', safeId)).catch((err) => {
@@ -230,7 +231,7 @@ export class SafetyCircleManager {
 
   static async syncWithBackend(contacts?: Contact[]): Promise<{ success: boolean; syncedAt?: string }> {
     const list = contacts || this.getContacts();
-    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) {
+    if (!auth.currentUser?.uid) {
       return { success: false };
     }
 
@@ -238,7 +239,7 @@ export class SafetyCircleManager {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const idToken = await auth.currentUser.getIdToken().catch(() => null);
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      const res = await fetch('/api/checkin/circle', {
+      const res = await fetch(apiUrl('/api/checkin/circle'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -255,7 +256,7 @@ export class SafetyCircleManager {
   }
 
   private static async syncWithFirestore(contacts: Contact[]) {
-    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return;
+    if (!auth.currentUser?.uid) return;
     const uid = auth.currentUser.uid;
     for (const c of contacts.slice(0, 20)) {
       const safeId = c.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);

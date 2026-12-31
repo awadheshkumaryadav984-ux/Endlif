@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF FCMService
  * Primary Notification Channel: Firebase Cloud Messaging (FCM HTTP v1 via Backend)
@@ -93,7 +94,7 @@ export class FCMService {
 
     try {
       const headers = await buildAuthHeaders();
-      const response = await fetch('/api/notifications/fcm', {
+      const response = await fetch(apiUrl('/api/notifications/fcm'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -204,7 +205,7 @@ export class FCMService {
 
     try {
       const headers = await buildAuthHeaders();
-      const response = await fetch('/api/notifications/fcm', {
+      const response = await fetch(apiUrl('/api/notifications/fcm'), {
         method: 'POST',
         headers,
         body: JSON.stringify({

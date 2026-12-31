@@ -381,7 +381,7 @@ async function startServer() {
     if (origin && allowedOrigins.has(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
-      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
       res.setHeader("Access-Control-Max-Age", "86400");
     }
@@ -483,15 +483,12 @@ async function startServer() {
     if (!authUser) {
       return res.status(401).json({
         success: false,
-        error: "Authentication required. Please sign in with your Firebase account.",
+        error: "Authentication required. Please sign in to continue.",
       });
     }
-    if (!authUser.emailVerified) {
-      return res.status(403).json({
-        success: false,
-        error: "Verified email address required to access protected ENDLIF safety APIs.",
-      });
-    }
+    // UID-scoped operations (device tokens, own circle, SOS activation) are allowed for any signed-in
+    // Firebase user (Guest/Anonymous, Email/Password, or Google). Cross-account email-based guardian
+    // indexing (`emailToUidIndex`) and email-based incident reads strictly require emailVerified === true.
     (req as any).authUser = authUser;
     next();
   }
@@ -785,6 +782,26 @@ async function startServer() {
       })),
     });
   });
+
+  // In-app account & server data deletion (required for Google Play & Apple App Store compliance)
+  app.delete("/api/account", requireFirebaseAuth, asyncHandler(async (req, res) => {
+    const authUser = (req as any).authUser as AuthenticatedUser;
+    const uid = authUser.uid;
+    const existingTokens = userDeviceTokens.get(uid) || [];
+    userDeviceTokens.delete(uid);
+    for (const entry of existingTokens) {
+      if (entry.email && emailToUidIndex.get(entry.email.toLowerCase()) === uid) {
+        emailToUidIndex.delete(entry.email.toLowerCase());
+      }
+    }
+    if (authUser.email && emailToUidIndex.get(authUser.email.toLowerCase()) === uid) {
+      emailToUidIndex.delete(authUser.email.toLowerCase());
+    }
+    checkInMonitors.delete(uid);
+    userActiveSos.delete(uid);
+    await persistenceStore.deleteUserData(uid);
+    res.json({ success: true, deletedUid: uid });
+  }));
 
   interface ServerCircleContact {
     id: string;

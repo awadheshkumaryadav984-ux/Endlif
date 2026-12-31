@@ -1,3 +1,4 @@
+import { apiUrl } from '../utils/api';
 /**
  * ENDLIF SMSFallbackService
  * Secondary Fallback Channel: Device-based and Gateway-backed SMS.
@@ -92,7 +93,7 @@ export class SMSFallbackService {
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
-      const response = await fetch('/api/notifications/sms', {
+      const response = await fetch(apiUrl('/api/notifications/sms'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
