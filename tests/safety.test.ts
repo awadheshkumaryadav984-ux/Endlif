@@ -78,3 +78,39 @@ test('security obfuscation uses honest __OBF_XOR_V1__ prefix and round-trips cle
   assert.equal(encoded.includes('AES256'), false);
   assert.equal(decryptPayload(encoded), sample);
 });
+
+test('Achyuta model routing uses Gemini Helium, Hydrogen, Neon, and 3.5 Flash-Lite without legacy 2.5 models', async () => {
+  const { getModelPipeline, resolveTaskTier } = await import('../server/achyuta');
+
+  const everyday = getModelPipeline(false, 'everyday');
+  assert.deepEqual(
+    everyday.map((c) => c.model),
+    ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+  );
+
+  const complexPaid = getModelPipeline(true, 'complex', { enableNeon: true });
+  assert.deepEqual(
+    complexPaid.map((c) => c.model),
+    ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+  );
+
+  const complexFree = getModelPipeline(true, 'complex', { enableNeon: false });
+  assert.equal(complexFree.some((c) => c.model === 'gemini-4-neon'), false);
+  assert.equal(complexFree[0].model, 'gemini-helium');
+
+  const lightweight = getModelPipeline(false, 'lightweight');
+  assert.equal(lightweight[0].model, 'gemini-3.5-flash-lite');
+  assert.equal(lightweight[0].thinkingLevel, 'MINIMAL');
+
+  for (const chain of [everyday, complexPaid, complexFree, lightweight]) {
+    assert.equal(chain.some((c) => c.model.includes('2.5-flash')), false);
+  }
+
+  const threat = classifySafetyIntent('Someone is chasing me');
+  assert.equal(resolveTaskTier('Someone is chasing me', threat), 'complex');
+
+  const casual = classifySafetyIntent('Share a quick tip for night walks');
+  assert.equal(resolveTaskTier('Share a quick tip for night walks', casual), 'everyday');
+  assert.equal(resolveTaskTier('Compare evacuation protocols step-by-step', casual), 'complex');
+  assert.equal(resolveTaskTier('Hi', casual, 'lightweight'), 'lightweight');
+});
