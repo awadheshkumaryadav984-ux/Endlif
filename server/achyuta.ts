@@ -1,7 +1,16 @@
 import type express from "express";
-import type { GoogleGenAI } from "@google/genai";
+import { ThinkingLevel, type GoogleGenAI } from "@google/genai";
 
 export type SafetyLevel = "normal" | "caution" | "warning" | "critical";
+export type AchyutaTaskTier = "lightweight" | "everyday" | "complex";
+
+export interface AchyutaModelCandidate {
+  model: string;
+  tier: AchyutaTaskTier;
+  thinkingLevel: ThinkingLevel;
+  useSearch: boolean;
+  timeoutMs: number;
+}
 
 export interface AchyutaAction {
   id: string;
@@ -260,18 +269,121 @@ function sendSseEvent(res: express.Response, event: string, data: Record<string,
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function getModelPipeline(useSearch: boolean): Array<{ model: string; useSearch: boolean; timeoutMs: number }> {
-  if (useSearch) {
+export function getAchyutaModelConfig() {
+  const everyday = (process.env.ACHYUTA_MODEL_EVERYDAY || "gemini-helium").trim();
+  const hydrogen = (process.env.ACHYUTA_MODEL_HYDROGEN || "gemini-4-hydrogen").trim();
+  const complex = (process.env.ACHYUTA_MODEL_COMPLEX || "gemini-4-neon").trim();
+  const lightweight = (process.env.ACHYUTA_MODEL_LIGHTWEIGHT || "gemini-3.5-flash-lite").trim();
+  // Paid-tier Gemini 4 Neon is enabled by default unless explicitly disabled for free-tier keys
+  const enableNeon = (process.env.ACHYUTA_ENABLE_NEON || "true").toLowerCase() !== "false";
+
+  return { everyday, hydrogen, complex, lightweight, enableNeon };
+}
+
+const COMPLEX_REASONING_PATTERN =
+  /\b(compare|analy[sz]e|research|plan|strategy|multi[- ]step|step[- ]by[- ]step|legal|rights|law|policy|evacuat|preparedness|medical protocol|triage|cyber|threat model|travel itinerary|detailed guide)\b/i;
+
+export function resolveTaskTier(
+  prompt: string,
+  classification: SafetyClassification,
+  requestedTier?: unknown
+): AchyutaTaskTier {
+  if (requestedTier === "lightweight" || requestedTier === "everyday" || requestedTier === "complex") {
+    return requestedTier;
+  }
+  if (
+    classification.safetyLevel === "critical" ||
+    classification.category === "medical" ||
+    classification.category === "fire_disaster"
+  ) {
+    return "complex";
+  }
+  if (prompt.length >= 280 || COMPLEX_REASONING_PATTERN.test(prompt)) {
+    return "complex";
+  }
+  return "everyday";
+}
+
+export function getModelPipeline(
+  useSearch: boolean,
+  tier: AchyutaTaskTier = "everyday",
+  options?: { enableNeon?: boolean }
+): AchyutaModelCandidate[] {
+  const cfg = getAchyutaModelConfig();
+  const allowNeon = options?.enableNeon ?? cfg.enableNeon;
+
+  if (tier === "lightweight") {
     return [
-      { model: "gemini-2.5-flash", useSearch: true, timeoutMs: 18000 },
-      { model: "gemini-2.5-flash-lite", useSearch: false, timeoutMs: 12000 },
-      { model: "gemini-2.5-flash", useSearch: false, timeoutMs: 12000 },
+      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch, timeoutMs: 12000 },
+      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch: false, timeoutMs: 14000 },
+      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 14000 },
     ];
   }
+
+  if (tier === "complex") {
+    const chain: AchyutaModelCandidate[] = [];
+    if (allowNeon) {
+      chain.push({
+        model: cfg.complex,
+        tier,
+        thinkingLevel: useSearch ? ThinkingLevel.MEDIUM : ThinkingLevel.HIGH,
+        useSearch,
+        timeoutMs: 28000,
+      });
+    }
+    chain.push(
+      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.HIGH, useSearch, timeoutMs: 22000 },
+      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.MEDIUM, useSearch: false, timeoutMs: 18000 },
+      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 14000 }
+    );
+    return chain;
+  }
+
+  // everyday (fast everyday assistant — Helium succeeds Hydrogen with >40% fewer output tokens)
   return [
-    { model: "gemini-2.5-flash", useSearch: false, timeoutMs: 16000 },
-    { model: "gemini-2.5-flash-lite", useSearch: false, timeoutMs: 12000 },
+    {
+      model: cfg.everyday,
+      tier: "everyday",
+      thinkingLevel: useSearch ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+      useSearch,
+      timeoutMs: useSearch ? 20000 : 16000,
+    },
+    {
+      model: cfg.hydrogen,
+      tier: "everyday",
+      thinkingLevel: ThinkingLevel.LOW,
+      useSearch: false,
+      timeoutMs: 16000,
+    },
+    {
+      model: cfg.lightweight,
+      tier: "everyday",
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      useSearch: false,
+      timeoutMs: 12000,
+    },
   ];
+}
+
+function buildGenerationConfig(params: {
+  systemInstruction: string;
+  candidate: AchyutaModelCandidate;
+  abortSignal?: AbortSignal;
+}): Record<string, any> {
+  // Gemini 4 / Helium / 3.5 Flash-Lite use thinkingLevel instead of legacy thinking_budget or temperature
+  const configObj: Record<string, any> = {
+    systemInstruction: params.systemInstruction,
+    thinkingConfig: {
+      thinkingLevel: params.candidate.thinkingLevel,
+    },
+  };
+  if (params.candidate.useSearch) {
+    configObj.tools = [{ googleSearch: {} }];
+  }
+  if (params.abortSignal) {
+    configObj.abortSignal = params.abortSignal;
+  }
+  return configObj;
 }
 
 export function registerAchyutaRoutes(params: {
@@ -282,9 +394,28 @@ export function registerAchyutaRoutes(params: {
 }) {
   const { app, getGeminiClient, aiRateLimiter, sanitizeAiContext } = params;
 
+  // 0. MODEL & CONNECTION STATUS ENDPOINT (no secrets exposed)
+  app.get("/api/achyuta/models", (_req, res) => {
+    const cfg = getAchyutaModelConfig();
+    res.json({
+      success: true,
+      aiConfigured: Boolean(getGeminiClient()),
+      routing: {
+        everyday: { primary: cfg.everyday, fallback: [cfg.hydrogen, cfg.lightweight], thinkingLevel: "LOW" },
+        complex: {
+          primary: cfg.enableNeon ? cfg.complex : cfg.everyday,
+          fallback: cfg.enableNeon ? [cfg.everyday, cfg.hydrogen, cfg.lightweight] : [cfg.hydrogen, cfg.lightweight],
+          thinkingLevel: cfg.enableNeon ? "MEDIUM/HIGH" : "HIGH",
+          neonEnabled: cfg.enableNeon,
+        },
+        lightweight: { primary: cfg.lightweight, fallback: [cfg.everyday, cfg.hydrogen], thinkingLevel: "MINIMAL" },
+      },
+    });
+  });
+
   // 1. TRUE SSE STREAMING ENDPOINT (primary Phase 3 architecture)
   app.post("/api/achyuta/stream", aiRateLimiter, async (req, res) => {
-    const { prompt, history, context } = req.body || {};
+    const { prompt, history, context, tier: requestedTier } = req.body || {};
 
     if (!prompt || typeof prompt !== "string" || prompt.trim().length === 0) {
       return res.status(400).json({ error: "Missing or invalid 'prompt' in request body." });
@@ -298,6 +429,7 @@ export function registerAchyutaRoutes(params: {
 
     const trimmedPrompt = prompt.trim();
     const classification = classifySafetyIntent(trimmedPrompt);
+    const tier = resolveTaskTier(trimmedPrompt, classification, requestedTier);
     const safeHistory = sanitizeHistory(history);
     const contents = [...safeHistory, { role: "user" as const, parts: [{ text: trimmedPrompt }] }];
     const systemInstruction = buildSystemInstruction(sanitizeAiContext(context), classification.category);
@@ -309,14 +441,18 @@ export function registerAchyutaRoutes(params: {
     res.flushHeaders?.();
 
     let clientClosed = false;
+    let activeAbort: AbortController | null = null;
     req.on("close", () => {
       clientClosed = true;
+      activeAbort?.abort();
     });
 
     const ai = getGeminiClient();
     if (!ai) {
       sendSseEvent(res, "meta", {
         model: "none",
+        tier,
+        thinkingLevel: null,
         source: "ai_unconfigured",
         safetyLevel: classification.safetyLevel,
         category: classification.category,
@@ -332,30 +468,33 @@ export function registerAchyutaRoutes(params: {
       return res.end();
     }
 
-    const candidates = getModelPipeline(classification.useSearch);
+    const candidates = getModelPipeline(classification.useSearch, tier);
     let streamedAnyText = false;
     let lastError = "";
 
     for (const candidate of candidates) {
       if (clientClosed) break;
 
-      const configObj: Record<string, any> = {
+      const controller = new AbortController();
+      activeAbort = controller;
+      const configObj = buildGenerationConfig({
         systemInstruction,
-        temperature: classification.safetyLevel === "critical" ? 0.2 : 0.4,
-      };
-      if (candidate.useSearch) {
-        configObj.tools = [{ googleSearch: {} }];
-      }
+        candidate,
+        abortSignal: controller.signal,
+      });
 
       const timeoutTimer = setTimeout(() => {
-        if (!clientClosed && !streamedAnyText) {
-          console.warn(`[Achyuta Stream] ${candidate.model} timed out after ${candidate.timeoutMs}ms`);
+        if (!streamedAnyText) {
+          console.warn(`[Achyuta Stream] ${candidate.model} (${candidate.thinkingLevel}) timed out after ${candidate.timeoutMs}ms`);
+          controller.abort();
         }
       }, candidate.timeoutMs);
 
       try {
         sendSseEvent(res, "meta", {
           model: candidate.model,
+          tier: candidate.tier,
+          thinkingLevel: candidate.thinkingLevel,
           source: "gemini",
           safetyLevel: classification.safetyLevel,
           category: classification.category,
@@ -397,7 +536,12 @@ export function registerAchyutaRoutes(params: {
             tacticalSummary: classification.tacticalSummary,
             safetyLevel: classification.safetyLevel,
           });
-          sendSseEvent(res, "done", { ok: true, model: candidate.model });
+          sendSseEvent(res, "done", {
+            ok: true,
+            model: candidate.model,
+            tier: candidate.tier,
+            thinkingLevel: candidate.thinkingLevel,
+          });
           return res.end();
         }
       } catch (err: any) {
@@ -413,6 +557,8 @@ export function registerAchyutaRoutes(params: {
           sendSseEvent(res, "done", { ok: true, partial: true });
           return res.end();
         }
+      } finally {
+        activeAbort = null;
       }
     }
 
@@ -420,6 +566,8 @@ export function registerAchyutaRoutes(params: {
       // Never leave a user in crisis without verified steps even if Gemini fails
       sendSseEvent(res, "meta", {
         model: "none",
+        tier,
+        thinkingLevel: null,
         source: "ai_unavailable",
         safetyLevel: classification.safetyLevel,
         category: classification.category,
@@ -442,7 +590,7 @@ export function registerAchyutaRoutes(params: {
 
   // 2. NON-STREAMING COMPATIBILITY ENDPOINT (/api/achyuta/chat & /api/gemini/chat)
   app.post(["/api/achyuta/chat", "/api/gemini/chat"], aiRateLimiter, async (req, res) => {
-    const { prompt, history, context } = req.body || {};
+    const { prompt, history, context, tier: requestedTier } = req.body || {};
 
     if (!prompt || typeof prompt !== "string" || prompt.trim().length === 0) {
       return res.status(400).json({ error: "Missing or invalid 'prompt' in request body." });
@@ -456,6 +604,7 @@ export function registerAchyutaRoutes(params: {
 
     const trimmedPrompt = prompt.trim();
     const classification = classifySafetyIntent(trimmedPrompt);
+    const tier = resolveTaskTier(trimmedPrompt, classification, requestedTier);
     const ai = getGeminiClient();
 
     if (!ai) {
@@ -463,6 +612,7 @@ export function registerAchyutaRoutes(params: {
         success: false,
         source: "ai_unconfigured",
         model: "none",
+        tier,
         safetyLevel: classification.safetyLevel,
         tacticalSummary: classification.tacticalSummary,
         reply: classification.offlineFallbackReply,
@@ -473,22 +623,21 @@ export function registerAchyutaRoutes(params: {
     const contents = [...sanitizeHistory(history), { role: "user" as const, parts: [{ text: trimmedPrompt }] }];
     const systemInstruction = buildSystemInstruction(sanitizeAiContext(context), classification.category);
 
-    for (const candidate of getModelPipeline(classification.useSearch)) {
+    for (const candidate of getModelPipeline(classification.useSearch, tier)) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
       try {
-        const configObj: Record<string, any> = {
+        const configObj = buildGenerationConfig({
           systemInstruction,
-          temperature: classification.safetyLevel === "critical" ? 0.2 : 0.4,
-        };
-        if (candidate.useSearch) {
-          configObj.tools = [{ googleSearch: {} }];
-        }
+          candidate,
+          abortSignal: controller.signal,
+        });
 
-        const response = await Promise.race([
-          ai.models.generateContent({ model: candidate.model, contents, config: configObj }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout after ${candidate.timeoutMs}ms`)), candidate.timeoutMs)
-          ),
-        ]);
+        const response = await ai.models.generateContent({
+          model: candidate.model,
+          contents,
+          config: configObj,
+        });
 
         const reply = response.text?.trim();
         if (reply) {
@@ -497,6 +646,8 @@ export function registerAchyutaRoutes(params: {
             success: true,
             source: "gemini",
             model: candidate.model,
+            tier: candidate.tier,
+            thinkingLevel: candidate.thinkingLevel,
             reply,
             safetyLevel: classification.safetyLevel,
             tacticalSummary: classification.tacticalSummary,
@@ -508,6 +659,8 @@ export function registerAchyutaRoutes(params: {
         }
       } catch (err: any) {
         console.warn(`[Achyuta Chat] ${candidate.model} fallback:`, String(err?.message || err).slice(0, 160));
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -515,6 +668,7 @@ export function registerAchyutaRoutes(params: {
       success: false,
       source: "ai_unavailable",
       model: "none",
+      tier,
       safetyLevel: classification.safetyLevel,
       tacticalSummary: classification.tacticalSummary,
       reply: classification.offlineFallbackReply,
@@ -522,7 +676,7 @@ export function registerAchyutaRoutes(params: {
     });
   });
 
-  // 3. SEARCH-GROUNDED SAFETY BRIEFING ENDPOINT
+  // 3. SEARCH-GROUNDED SAFETY BRIEFING ENDPOINT (uses lightweight tier by default)
   app.post("/api/achyuta/briefing", aiRateLimiter, async (req, res) => {
     const rawTopic = req.body?.topic;
     const topic = typeof rawTopic === "string" ? rawTopic.trim().slice(0, 300) : "";
@@ -535,6 +689,7 @@ export function registerAchyutaRoutes(params: {
         advisoryLevel: "normal",
         groundingSources: [],
         model: "none",
+        tier: "lightweight",
         isSearchGrounded: false,
       });
     }
@@ -542,21 +697,24 @@ export function registerAchyutaRoutes(params: {
     const queryPrompt =
       topic ||
       "Provide a calm, practical 2-sentence personal safety readiness brief covering situational awareness and transit precautions.";
+    const systemInstruction =
+      "You are Achyuta AI inside Endlif. Give a concise 2-sentence personal safety brief. Never invent sensors, live alerts, or fake statistics.";
 
-    for (const candidate of getModelPipeline(Boolean(topic))) {
+    for (const candidate of getModelPipeline(Boolean(topic), "lightweight")) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
       try {
-        const configObj: Record<string, any> = {
-          systemInstruction:
-            "You are Achyuta AI inside Endlif. Give a concise 2-sentence personal safety brief. Never invent sensors, live alerts, or fake statistics.",
-        };
-        if (candidate.useSearch) configObj.tools = [{ googleSearch: {} }];
+        const configObj = buildGenerationConfig({
+          systemInstruction,
+          candidate,
+          abortSignal: controller.signal,
+        });
 
-        const response = await Promise.race([
-          ai.models.generateContent({ model: candidate.model, contents: queryPrompt, config: configObj }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Briefing timeout")), candidate.timeoutMs)
-          ),
-        ]);
+        const response = await ai.models.generateContent({
+          model: candidate.model,
+          contents: queryPrompt,
+          config: configObj,
+        });
         const briefing = response.text?.trim();
         if (briefing) {
           const { groundingSources, groundingQueries } = extractGroundingMetadata(response);
@@ -567,11 +725,15 @@ export function registerAchyutaRoutes(params: {
             groundingSources,
             groundingQueries,
             model: candidate.model,
+            tier: candidate.tier,
+            thinkingLevel: candidate.thinkingLevel,
             isSearchGrounded: groundingSources.length > 0,
           });
         }
       } catch (err: any) {
         console.warn(`[Achyuta Briefing] ${candidate.model} fallback:`, String(err?.message || err).slice(0, 120));
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -581,6 +743,7 @@ export function registerAchyutaRoutes(params: {
       advisoryLevel: "normal",
       groundingSources: [],
       model: "none",
+      tier: "lightweight",
       isSearchGrounded: false,
     });
   });
