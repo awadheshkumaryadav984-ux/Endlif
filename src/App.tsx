@@ -20,6 +20,7 @@ import { WebPushManager } from './services/WebPushManager';
 import { NotificationHistoryService } from './services/NotificationHistoryService';
 import { SafetyCircleManager } from './services/SafetyCircleManager';
 import { DailyCheckInManager } from './services/DailyCheckInManager';
+import { getActiveHelplines } from './data/emergencyHelplines';
 
 export default function App() {
   const { user } = useFirebaseAuth();
@@ -41,6 +42,9 @@ export default function App() {
   const [decoyModeActive, setDecoyModeActive] = useState<boolean>(
     () => localStorage.getItem('endlif_decoy_active') === 'true'
   );
+  const [unifiedNumber, setUnifiedNumber] = useState<string>(
+    () => getActiveHelplines().numbers.unified
+  );
 
   const [profile, setProfile] = useState({ name: 'User', gender: '' });
   const [avatar, setAvatar] = useState<AvatarConfig>({
@@ -58,19 +62,22 @@ export default function App() {
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [foregroundBanner, setForegroundBanner] = useState<EndlifNotificationItem | null>(null);
 
-  // Track real browser connectivity & Decoy Mode toggle events
+  // Track real browser connectivity, Decoy Mode, and helpline region changes
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     const onDecoyUpdate = () => setDecoyModeActive(localStorage.getItem('endlif_decoy_active') === 'true');
+    const onHelplinesUpdate = () => setUnifiedNumber(getActiveHelplines().numbers.unified);
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('endlif_decoy_updated', onDecoyUpdate);
+    window.addEventListener('endlif_helplines_updated', onHelplinesUpdate);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('endlif_decoy_updated', onDecoyUpdate);
+      window.removeEventListener('endlif_helplines_updated', onHelplinesUpdate);
     };
   }, []);
 
@@ -304,7 +311,7 @@ export default function App() {
           />
         );
       case 'resources':
-        return <ResourcesView contacts={contacts} />;
+        return <ResourcesView contacts={contacts} onSosTrigger={triggerSos} />;
       case 'assistant':
         return (
           <AssistantView
@@ -350,10 +357,10 @@ export default function App() {
         >
           <span>Offline mode — cloud alerts cannot be sent. Use direct cellular call or SMS.</span>
           <a
-            href="tel:112"
+            href={`tel:${unifiedNumber.replace(/[^\d+]/g, '')}`}
             className="shrink-0 bg-white text-amber-900 px-2.5 py-1 rounded-lg font-black text-[11px] hover:bg-amber-50"
           >
-            Call 112
+            Call {unifiedNumber}
           </a>
         </div>
       )}
