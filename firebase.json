@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-endlif-580cd00f-37a5-41f3-80aa-80e66e6c5d26",
+      "rules": "firestore.rules"
+    }
+  ]
+}

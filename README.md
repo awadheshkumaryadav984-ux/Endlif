@@ -101,12 +101,17 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### 5. Production Build & Start
+### 5. Verification, Production Build & Deployment
 
 ```bash
-npm run build
-npm start
+npm run lint        # TypeScript strict mode check
+npm run lint:rules  # Firestore security rules lint
+npm test            # Safety unit tests
+npm run build       # Production client (dist/) + server (dist/server.cjs)
+npm start           # Run production Express server locally
 ```
+
+See [PRODUCTION_RUNBOOK.md](./PRODUCTION_RUNBOOK.md) for deploying the **Vercel frontend**, **Google Cloud Run Express backend**, **Firestore rules**, and **Cloud Scheduler cron job**.
 
 ---
 
