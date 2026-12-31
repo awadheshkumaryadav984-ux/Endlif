@@ -1,10 +1,10 @@
 /**
  * ENDLIF SafetyCircleManager
- * Manages trusted guardians, enforces E.164 phone standard, ensures privacy encryption,
+ * Manages trusted guardians, enforces E.164 phone standard, ensures privacy storage,
  * syncs authorized members to Firestore & backend, and preserves explicit emergency consent.
  */
 
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { Contact } from '../types';
 import { SecureStorage } from '../utils/security';
@@ -13,12 +13,19 @@ import { AlertAuditLogger } from './AlertAuditLogger';
 
 const SAFETY_CIRCLE_STORAGE_KEY = 'endlif_safety_circle_encrypted';
 
+function getScopedCircleKey(): string {
+  const uid = auth.currentUser?.uid;
+  return uid ? `${SAFETY_CIRCLE_STORAGE_KEY}_${uid}` : SAFETY_CIRCLE_STORAGE_KEY;
+}
+
 export class SafetyCircleManager {
   /**
-   * Loads all stored Safety Circle contacts from encrypted storage.
+   * Loads all stored Safety Circle contacts from UID-scoped encrypted storage.
    */
   static getContacts(fallback: Contact[] = []): Contact[] {
-    const raw = SecureStorage.getItem(SAFETY_CIRCLE_STORAGE_KEY);
+    const raw =
+      SecureStorage.getItem(getScopedCircleKey()) ||
+      (!auth.currentUser?.uid ? SecureStorage.getItem(SAFETY_CIRCLE_STORAGE_KEY) : null);
     if (!raw) {
       return fallback.map((c) => this.sanitizeContact(c));
     }
@@ -34,14 +41,18 @@ export class SafetyCircleManager {
   }
 
   /**
-   * Saves contacts to encrypted storage and syncs to Firestore & backend.
+   * Saves contacts to UID-scoped encrypted storage and syncs to Firestore & backend.
    */
   static saveContacts(contacts: Contact[]): void {
     const sanitized = contacts.map((c) => this.sanitizeContact(c));
-    SecureStorage.setItem(SAFETY_CIRCLE_STORAGE_KEY, JSON.stringify(sanitized));
+    SecureStorage.setItem(getScopedCircleKey(), JSON.stringify(sanitized));
 
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('endlif_circle_updated', { detail: sanitized }));
+      window.dispatchEvent(
+        new CustomEvent('endlif_circle_updated', {
+          detail: { contacts: sanitized, syncedAt: new Date().toISOString() },
+        })
+      );
     }
 
     AlertAuditLogger.log({
@@ -59,43 +70,53 @@ export class SafetyCircleManager {
   }
 
   /**
-   * Sanitizes a contact: ensures E.164 phone validation, consent defaults, and clean fields.
+   * Sanitizes a contact: ensures E.164 phone validation, strict consent defaults, and honest presence/app flags.
    */
-  static sanitizeContact(contact: Partial<Contact>): Contact {
-    const phone = contact.phone ? normalizeToE164(contact.phone) : '';
-    const phoneValidation = validatePhoneNumber(phone);
+  static sanitizeContact(contact: Partial<Contact>, defaultCountryCode = ''): Contact {
+    const normalized = contact.phone ? normalizeToE164(contact.phone, defaultCountryCode) : '';
+    const phoneValidation = validatePhoneNumber(normalized, defaultCountryCode);
     const hasRealToken = Boolean(
       contact.fcmToken &&
-      !contact.fcmToken.startsWith('fcm_') &&
-      !contact.fcmToken.includes('mock') &&
-      !contact.fcmToken.includes('demo')
+        !contact.fcmToken.startsWith('fcm_') &&
+        !contact.fcmToken.includes('mock') &&
+        !contact.fcmToken.includes('demo')
     );
+    const hasAppInstalled = Boolean(hasRealToken || contact.memberUid);
+    const validPhone = phoneValidation.isValid ? phoneValidation.e164 : '';
+    const cleanEmail = contact.email ? contact.email.trim().toLowerCase() : undefined;
 
     return {
       id: contact.id || `guardian_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: (contact.name || 'Guardian').trim(),
-      role: (contact.role || 'Primary Contact').trim(),
+      role: (contact.role || 'Primary Guardian').trim(),
       status: contact.status || 'Active',
       avatar: contact.avatar || '',
-      online: contact.online ?? true,
-      phone: phoneValidation.isValid ? phoneValidation.e164 : '',
-      email: contact.email ? contact.email.trim().toLowerCase() : undefined,
+      // Never fabricate online presence — only true when explicitly backed by real presence state
+      online: contact.online === true,
+      phone: validPhone,
+      email: cleanEmail,
       memberUid: contact.memberUid ? contact.memberUid.trim() : undefined,
       fcmToken: hasRealToken ? contact.fcmToken : undefined,
-      hasAppInstalled: contact.hasAppInstalled ?? Boolean(hasRealToken || contact.memberUid),
-      optedIntoEmergency: contact.optedIntoEmergency ?? false,
-      consentGiven: contact.consentGiven ?? false,
+      hasAppInstalled,
+      optedIntoEmergency: contact.optedIntoEmergency === true,
+      consentGiven: contact.consentGiven === true,
       consentTimestamp: contact.consentTimestamp || '',
-      preferredChannel: contact.preferredChannel || (contact.hasAppInstalled || contact.email ? 'fcm' : 'sms'),
+      preferredChannel:
+        contact.preferredChannel ||
+        (hasAppInstalled ? 'fcm' : validPhone ? 'sms' : cleanEmail ? 'email' : 'sms'),
     };
   }
 
   /**
-   * Adds or updates a guardian with explicit consent validation.
+   * Adds or updates a guardian with explicit E.164 validation.
    */
-  static upsertContact(current: Contact[], updated: Contact): { contacts: Contact[]; error?: string } {
+  static upsertContact(
+    current: Contact[],
+    updated: Contact,
+    defaultCountryCode = ''
+  ): { contacts: Contact[]; error?: string } {
     if (updated.phone) {
-      const val = validatePhoneNumber(updated.phone);
+      const val = validatePhoneNumber(updated.phone, defaultCountryCode);
       if (!val.isValid) {
         return { contacts: current, error: val.error };
       }
@@ -103,12 +124,13 @@ export class SafetyCircleManager {
     }
 
     const index = current.findIndex((c) => c.id === updated.id);
+    const sanitized = this.sanitizeContact(updated, defaultCountryCode);
     let newContacts: Contact[];
     if (index >= 0) {
       newContacts = [...current];
-      newContacts[index] = this.sanitizeContact(updated);
+      newContacts[index] = sanitized;
     } else {
-      newContacts = [...current, this.sanitizeContact(updated)];
+      newContacts = [...current, sanitized];
     }
 
     this.saveContacts(newContacts);
@@ -118,10 +140,34 @@ export class SafetyCircleManager {
   /**
    * Adds a new guardian to the circle.
    */
-  static addContact(contact: Partial<Contact>): Contact[] {
+  static addContact(contact: Partial<Contact>, defaultCountryCode = ''): Contact[] {
     const current = this.getContacts();
-    const sanitized = this.sanitizeContact(contact);
+    const sanitized = this.sanitizeContact(contact, defaultCountryCode);
     const updated = [...current, sanitized];
+    this.saveContacts(updated);
+    return updated;
+  }
+
+  /**
+   * Updates emergency permissions / preferred channel for a single guardian.
+   */
+  static updatePermissions(
+    current: Contact[],
+    id: string,
+    patch: Partial<Pick<Contact, 'optedIntoEmergency' | 'consentGiven' | 'preferredChannel'>>
+  ): Contact[] {
+    const updated = current.map((c) => {
+      if (c.id !== id) return c;
+      const nextConsent = patch.consentGiven ?? c.consentGiven;
+      return {
+        ...c,
+        ...patch,
+        consentGiven: nextConsent === true,
+        optedIntoEmergency: (patch.optedIntoEmergency ?? c.optedIntoEmergency) === true,
+        consentTimestamp:
+          patch.consentGiven !== undefined ? new Date().toISOString() : c.consentTimestamp,
+      };
+    });
     this.saveContacts(updated);
     return updated;
   }
@@ -162,25 +208,17 @@ export class SafetyCircleManager {
    * Records explicit consent for a contact.
    */
   static recordConsent(current: Contact[], id: string, consent: boolean): Contact[] {
-    const updated = current.map((c) => {
-      if (c.id === id) {
-        return {
-          ...c,
-          consentGiven: consent,
-          consentTimestamp: new Date().toISOString(),
-        };
-      }
-      return c;
+    return this.updatePermissions(current, id, {
+      consentGiven: consent,
+      optedIntoEmergency: consent,
     });
-    this.saveContacts(updated);
-    return updated;
   }
 
   /**
-   * Returns contacts eligible to receive emergency alerts (must have consent).
+   * Returns contacts eligible to receive emergency alerts (strict explicit consent + opt-in).
    */
   static getEligibleEmergencyRecipients(contacts: Contact[]): Contact[] {
-    return contacts.filter((c) => c.consentGiven !== false && c.optedIntoEmergency !== false);
+    return contacts.filter((c) => c.consentGiven === true && c.optedIntoEmergency === true);
   }
 
   /**
@@ -190,15 +228,17 @@ export class SafetyCircleManager {
     return maskPhoneNumber(contact.phone);
   }
 
-  static async syncWithBackend(contacts?: Contact[]) {
+  static async syncWithBackend(contacts?: Contact[]): Promise<{ success: boolean; syncedAt?: string }> {
     const list = contacts || this.getContacts();
-    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return;
+    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) {
+      return { success: false };
+    }
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const idToken = await auth.currentUser.getIdToken().catch(() => null);
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      await fetch('/api/checkin/circle', {
+      const res = await fetch('/api/checkin/circle', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -206,8 +246,11 @@ export class SafetyCircleManager {
           userName: auth.currentUser?.displayName || undefined,
         }),
       });
+      if (!res.ok) return { success: false };
+      const data = await res.json().catch(() => ({}));
+      return { success: Boolean(data?.success), syncedAt: data?.syncedAt || new Date().toISOString() };
     } catch {
-      // Offline fallback
+      return { success: false };
     }
   }
 
@@ -220,23 +263,29 @@ export class SafetyCircleManager {
       try {
         const memberRef = doc(db, 'users', uid, 'circleMembers', safeId);
         const snap = await getDoc(memberRef);
-        const mutableFields = {
+        const baseFields = {
           name: c.name.slice(0, 120),
           role: (c.role || 'Primary Guardian').slice(0, 80),
-          ...(c.phone ? { phone: c.phone.slice(0, 32) } : {}),
-          ...(c.email ? { email: c.email.toLowerCase().slice(0, 254) } : {}),
-          ...(c.memberUid ? { memberUid: c.memberUid.slice(0, 128) } : {}),
           optedIntoEmergency: c.optedIntoEmergency === true,
           consentGiven: c.consentGiven === true,
-          preferredChannel: c.preferredChannel || 'fcm',
+          preferredChannel: c.preferredChannel || 'sms',
           updatedAt: serverTimestamp(),
         };
+
         if (snap.exists()) {
-          await updateDoc(memberRef, mutableFields);
+          await updateDoc(memberRef, {
+            ...baseFields,
+            phone: c.phone ? c.phone.slice(0, 32) : deleteField(),
+            email: c.email ? c.email.toLowerCase().slice(0, 254) : deleteField(),
+            memberUid: c.memberUid ? c.memberUid.slice(0, 128) : deleteField(),
+          });
         } else {
           await setDoc(memberRef, {
             ownerUid: uid,
-            ...mutableFields,
+            ...baseFields,
+            ...(c.phone ? { phone: c.phone.slice(0, 32) } : {}),
+            ...(c.email ? { email: c.email.toLowerCase().slice(0, 254) } : {}),
+            ...(c.memberUid ? { memberUid: c.memberUid.slice(0, 128) } : {}),
             createdAt: serverTimestamp(),
           });
         }

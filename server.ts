@@ -10,6 +10,7 @@ import { initializeApp as initializeAdminApp, getApps as getAdminApps, getApp as
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getMessaging as getAdminMessaging } from "firebase-admin/messaging";
 import { registerAchyutaRoutes } from "./server/achyuta";
+import { createPersistenceStore } from "./server/persistence";
 
 dotenv.config();
 
@@ -238,6 +239,19 @@ function getFirebaseMessagingAdmin(): {
   };
 }
 
+const persistenceStore = createPersistenceStore({
+  getApp: () => getSingletonFirebaseAdminApp().app,
+  hasWriteCredentials: () => {
+    const { credentialState } = getSingletonFirebaseAdminApp();
+    return (
+      credentialState.mode === "cert_env_json" ||
+      credentialState.mode === "cert_file" ||
+      credentialState.mode === "adc_metadata"
+    );
+  },
+  databaseId: firebaseWebConfig?.firestoreDatabaseId,
+});
+
 let aiClient: GoogleGenAI | null = null;
 let lastApiKey: string | null = null;
 
@@ -385,7 +399,11 @@ async function startServer() {
 
   // Health check endpoint
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok", timestamp: new Date().toISOString() });
+    res.json({
+      status: "ok",
+      timestamp: new Date().toISOString(),
+      persistence: persistenceStore.getStatus(),
+    });
   });
 
   // Modular Achyuta AI routes (SSE streaming /api/achyuta/stream, chat, briefing)
@@ -521,6 +539,7 @@ async function startServer() {
       const filtered = entries.filter((e) => e.token !== invalidToken);
       if (filtered.length !== entries.length) {
         userDeviceTokens.set(uid, filtered);
+        persistenceStore.saveTokens(uid, filtered).catch(() => {});
         pushServerAuditLog({
           id: `audit_tok_prune_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
           ownerUid: uid,
@@ -667,6 +686,7 @@ async function startServer() {
         const cleaned = entries.filter((e) => e.token !== token);
         if (cleaned.length !== entries.length) {
           userDeviceTokens.set(uid, cleaned);
+          persistenceStore.saveTokens(uid, cleaned).catch(() => {});
         }
       }
     }
@@ -691,7 +711,9 @@ async function startServer() {
       updatedAt: nowIso,
     });
 
-    userDeviceTokens.set(authUser.uid, filtered.slice(0, 15));
+    const capped = filtered.slice(0, 15);
+    userDeviceTokens.set(authUser.uid, capped);
+    await persistenceStore.saveTokens(authUser.uid, capped);
 
     pushServerAuditLog({
       id: `audit_tok_${Date.now()}`,
@@ -702,13 +724,13 @@ async function startServer() {
       actor: authUser.email || authUser.uid,
       channel: "fcm",
       status: "Device Token Registered",
-      detail: `Registered ${String(platform).slice(0, 40)} FCM token (${token.slice(0, 8)}...) for ${authUser.email || authUser.uid}. Total devices: ${filtered.length}.`,
+      detail: `Registered ${String(platform).slice(0, 40)} FCM token (${token.slice(0, 8)}...) for ${authUser.email || authUser.uid}. Total devices: ${capped.length}.`,
       isSimulation: false,
     });
 
     res.json({
       success: true,
-      registeredDevices: Math.min(filtered.length, 15),
+      registeredDevices: capped.length,
       updatedAt: nowIso,
     });
   }));
@@ -722,6 +744,7 @@ async function startServer() {
     const existing = userDeviceTokens.get(authUser.uid) || [];
     const remaining = existing.filter((e) => e.token !== token);
     userDeviceTokens.set(authUser.uid, remaining);
+    await persistenceStore.saveTokens(authUser.uid, remaining);
     if (remaining.length === 0 && authUser.email) {
       emailToUidIndex.delete(authUser.email.toLowerCase());
     }
@@ -1237,6 +1260,7 @@ async function startServer() {
     monitor.lastAlertedCycleKey = undefined;
 
     checkInMonitors.set(userId, monitor);
+    await persistenceStore.saveCheckInMonitor(userId, monitor);
 
     res.json({
       success: true,
@@ -1280,8 +1304,9 @@ async function startServer() {
       role: typeof c?.role === "string" ? c.role.slice(0, 60) : undefined,
     }));
     checkInMonitors.set(userId, existing);
+    await persistenceStore.saveCheckInMonitor(userId, existing);
 
-    res.json({ success: true, count: existing.contacts.length });
+    res.json({ success: true, count: existing.contacts.length, syncedAt: new Date().toISOString() });
   }));
 
   // CHECK-IN: Get Server-Authoritative Check-In & Alert Status
@@ -1448,6 +1473,7 @@ async function startServer() {
     const monitor = checkInMonitors.get(authUser.uid);
     if (monitor && status === "resolved" && monitor.activeAlert && (!alertId || monitor.activeAlert.id === alertId)) {
       monitor.activeAlert = { ...monitor.activeAlert, status: "resolved", resolvedAt: new Date().toISOString() };
+      await persistenceStore.saveCheckInMonitor(authUser.uid, monitor);
     }
     res.json({ success: true, alertId: alertId || monitor?.activeAlert?.id || null });
   }));
@@ -1767,6 +1793,7 @@ async function startServer() {
 
       sosIncidents.set(incidentId, newIncident);
       userActiveSos.set(userId, incidentId);
+      await persistenceStore.saveSosIncident(incidentId, newIncident);
 
       pushServerAuditLog({
         id: `audit_sos_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
@@ -1827,6 +1854,7 @@ async function startServer() {
     if (incident.locationHistory.length > 50) {
       incident.locationHistory.shift();
     }
+    persistenceStore.saveSosIncident(incidentId, incident).catch(() => {});
 
     res.json({ success: true, location: updatedLocation });
   }));
@@ -1852,6 +1880,7 @@ async function startServer() {
     incident.status = "cancelled";
     incident.cancelledAt = new Date().toISOString();
     userActiveSos.delete(incident.userId);
+    await persistenceStore.saveSosIncident(incidentId, incident);
 
     // Send FCM Safe Resolution push to authorized Circle members who received SOS
     const notifiedTokens = new Set<string>();
@@ -2021,6 +2050,15 @@ async function startServer() {
 
   // Scheduled Check-In Deadline Daemon (evaluates every 60 seconds with cycle deduplication)
   // NOTE: On multi-instance Cloud Run deployments, move this to Cloud Scheduler hitting an authenticated internal endpoint.
+  // Hydrate persisted safety state from Firestore (no-op fallback if unconfigured locally)
+  await persistenceStore.hydrateAll({
+    userDeviceTokens,
+    emailToUidIndex,
+    checkInMonitors,
+    sosIncidents,
+    userActiveSos,
+  });
+
   setInterval(async () => {
     for (const [userId, monitor] of checkInMonitors.entries()) {
       if (monitor.isSimulation) continue;
