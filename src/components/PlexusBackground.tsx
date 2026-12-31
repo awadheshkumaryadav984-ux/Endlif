@@ -141,13 +141,32 @@ export default function PlexusBackground() {
         ctx.shadowBlur = 0;
       }
 
-      animationFrameId = requestAnimationFrame(draw);
+      if (!document.hidden) {
+        animationFrameId = requestAnimationFrame(draw);
+      }
     };
 
-    draw();
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const handleVisibility = () => {
+      if (prefersReduced) return;
+      if (document.hidden) {
+        cancelAnimationFrame(animationFrameId);
+      } else {
+        animationFrameId = requestAnimationFrame(draw);
+      }
+    };
+
+    if (!prefersReduced) {
+      draw();
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibility);
       cancelAnimationFrame(animationFrameId);
     };
   }, []);
