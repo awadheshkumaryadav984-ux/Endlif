@@ -51,6 +51,12 @@ export function decryptPayload(cipher: string): string {
       const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
       result += String.fromCharCode(charCode);
     }
+
+    // Legacy payloads encoded with a previous salt decode to garbage control bytes; discard cleanly.
+    if (/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFD]/.test(result)) {
+      return "";
+    }
+
     return result;
   } catch (err) {
     console.error("Local storage decoding error:", err);
@@ -73,7 +79,13 @@ export const SecureStorage = {
     if (!rawValue) return null;
 
     if (isObfuscatedValue(rawValue)) {
-      return decryptPayload(rawValue) || null;
+      const decoded = decryptPayload(rawValue);
+      if (!decoded) {
+        // Auto-clear unreadable legacy/corrupted entry so it does not trigger repeated parse errors
+        localStorage.removeItem(key);
+        return null;
+      }
+      return decoded;
     }
     return rawValue;
   },

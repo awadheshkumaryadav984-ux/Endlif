@@ -45,5 +45,8 @@
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.3"
+  },
+  "overrides": {
+    "protobufjs": "^7.6.6"
   }
 }

@@ -155,22 +155,27 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
     if (savedProfile) {
       try {
         const parsed = JSON.parse(savedProfile);
-        if (parsed.name) setName(parsed.name);
-        if (parsed.gender) setGender(parsed.gender);
-        if (parsed.email) setEmail(parsed.email);
-        if (parsed.devicePhone) setDevicePhone(parsed.devicePhone);
-        if (parsed.dob) setDob(parsed.dob);
-      } catch (e) {
-        console.error('Failed to parse safety profile', e);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.name) setName(parsed.name);
+          if (parsed.gender) setGender(parsed.gender);
+          if (parsed.email) setEmail(parsed.email);
+          if (parsed.devicePhone) setDevicePhone(parsed.devicePhone);
+          if (parsed.dob) setDob(parsed.dob);
+        }
+      } catch {
+        SecureStorage.removeItem('endlif_user_profile');
       }
     }
 
     const savedAvatar = SecureStorage.getItem('endlif_user_avatar');
     if (savedAvatar) {
       try {
-        setAvatarConfig(JSON.parse(savedAvatar));
-      } catch (e) {
-        console.error('Failed to parse safety avatar', e);
+        const parsedAvatar = JSON.parse(savedAvatar);
+        if (parsedAvatar && typeof parsedAvatar === 'object') {
+          setAvatarConfig(parsedAvatar);
+        }
+      } catch {
+        SecureStorage.removeItem('endlif_user_avatar');
       }
     }
   }, []);

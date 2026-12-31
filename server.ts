@@ -354,8 +354,15 @@ function isProductionEnv(): boolean {
 
 async function startServer() {
   const app = express();
-  const parsedPort = Number(process.env.PORT);
-  const PORT = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
+  const envPort = Number(process.env.PORT);
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  const PORT =
+    Number.isInteger(envPort) && envPort > 0 && envPort !== nginxPort
+      ? envPort
+      : Number.isInteger(defaultAppPort) && defaultAppPort > 0
+        ? defaultAppPort
+        : 3000;
 
   // Respect X-Forwarded-For behind Cloud Run / reverse proxies
   app.set("trust proxy", 1);

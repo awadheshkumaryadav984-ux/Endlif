@@ -304,6 +304,36 @@ export function resolveTaskTier(
   return "everyday";
 }
 
+const MODEL_COOLDOWN_TIMEOUT_MS = 5 * 60 * 1000;
+const MODEL_COOLDOWN_QUOTA_MS = 10 * 60 * 1000;
+const modelCooldownUntil = new Map<string, number>();
+
+function isModelInCooldown(model: string): boolean {
+  const until = modelCooldownUntil.get(model);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    modelCooldownUntil.delete(model);
+    return false;
+  }
+  return true;
+}
+
+function recordModelFailure(model: string, err: unknown, timedOut: boolean) {
+  const msg = String((err as any)?.message || err || "");
+  const status = (err as any)?.status;
+  if (timedOut || msg.includes("aborted") || msg.includes("TIMEOUT")) {
+    modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_TIMEOUT_MS);
+  } else if (status === 429 || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota")) {
+    modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_QUOTA_MS);
+  }
+}
+
+function orderCandidatesByHealth(candidates: AchyutaModelCandidate[]): AchyutaModelCandidate[] {
+  const healthy = candidates.filter((c) => !isModelInCooldown(c.model));
+  // Always keep at least one fallback if every model is in cooldown
+  return healthy.length > 0 ? healthy : candidates;
+}
+
 export function getModelPipeline(
   useSearch: boolean,
   tier: AchyutaTaskTier = "everyday",
@@ -314,9 +344,9 @@ export function getModelPipeline(
 
   if (tier === "lightweight") {
     return [
-      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch, timeoutMs: 12000 },
-      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch: false, timeoutMs: 14000 },
-      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 14000 },
+      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch, timeoutMs: 10000 },
+      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.MINIMAL, useSearch: false, timeoutMs: 4500 },
+      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 4500 },
     ];
   }
 
@@ -328,13 +358,13 @@ export function getModelPipeline(
         tier,
         thinkingLevel: useSearch ? ThinkingLevel.MEDIUM : ThinkingLevel.HIGH,
         useSearch,
-        timeoutMs: 28000,
+        timeoutMs: 9000,
       });
     }
     chain.push(
-      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.HIGH, useSearch, timeoutMs: 22000 },
-      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.MEDIUM, useSearch: false, timeoutMs: 18000 },
-      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 14000 }
+      { model: cfg.everyday, tier, thinkingLevel: ThinkingLevel.HIGH, useSearch, timeoutMs: useSearch ? 7500 : 5500 },
+      { model: cfg.hydrogen, tier, thinkingLevel: ThinkingLevel.MEDIUM, useSearch: false, timeoutMs: 5500 },
+      { model: cfg.lightweight, tier, thinkingLevel: ThinkingLevel.LOW, useSearch: false, timeoutMs: 12000 }
     );
     return chain;
   }
@@ -346,14 +376,14 @@ export function getModelPipeline(
       tier: "everyday",
       thinkingLevel: useSearch ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
       useSearch,
-      timeoutMs: useSearch ? 20000 : 16000,
+      timeoutMs: useSearch ? 6500 : 4500,
     },
     {
       model: cfg.hydrogen,
       tier: "everyday",
       thinkingLevel: ThinkingLevel.LOW,
       useSearch: false,
-      timeoutMs: 16000,
+      timeoutMs: 4500,
     },
     {
       model: cfg.lightweight,
@@ -442,9 +472,11 @@ export function registerAchyutaRoutes(params: {
 
     let clientClosed = false;
     let activeAbort: AbortController | null = null;
-    req.on("close", () => {
-      clientClosed = true;
-      activeAbort?.abort();
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+        activeAbort?.abort();
+      }
     });
 
     const ai = getGeminiClient();
@@ -468,13 +500,14 @@ export function registerAchyutaRoutes(params: {
       return res.end();
     }
 
-    const candidates = getModelPipeline(classification.useSearch, tier);
+    const candidates = orderCandidatesByHealth(getModelPipeline(classification.useSearch, tier));
     let streamedAnyText = false;
     let lastError = "";
 
     for (const candidate of candidates) {
       if (clientClosed) break;
 
+      let timedOut = false;
       const controller = new AbortController();
       activeAbort = controller;
       const configObj = buildGenerationConfig({
@@ -485,6 +518,7 @@ export function registerAchyutaRoutes(params: {
 
       const timeoutTimer = setTimeout(() => {
         if (!streamedAnyText) {
+          timedOut = true;
           console.warn(`[Achyuta Stream] ${candidate.model} (${candidate.thinkingLevel}) timed out after ${candidate.timeoutMs}ms`);
           controller.abort();
         }
@@ -546,6 +580,9 @@ export function registerAchyutaRoutes(params: {
         }
       } catch (err: any) {
         clearTimeout(timeoutTimer);
+        if (!clientClosed) {
+          recordModelFailure(candidate.model, err, timedOut);
+        }
         lastError = String(err?.message || err);
         console.warn(`[Achyuta Stream] ${candidate.model} fallback:`, lastError.slice(0, 160));
         if (streamedAnyText) {
@@ -623,9 +660,13 @@ export function registerAchyutaRoutes(params: {
     const contents = [...sanitizeHistory(history), { role: "user" as const, parts: [{ text: trimmedPrompt }] }];
     const systemInstruction = buildSystemInstruction(sanitizeAiContext(context), classification.category);
 
-    for (const candidate of getModelPipeline(classification.useSearch, tier)) {
+    for (const candidate of orderCandidatesByHealth(getModelPipeline(classification.useSearch, tier))) {
+      let timedOut = false;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, candidate.timeoutMs);
       try {
         const configObj = buildGenerationConfig({
           systemInstruction,
@@ -658,6 +699,7 @@ export function registerAchyutaRoutes(params: {
           });
         }
       } catch (err: any) {
+        recordModelFailure(candidate.model, err, timedOut);
         console.warn(`[Achyuta Chat] ${candidate.model} fallback:`, String(err?.message || err).slice(0, 160));
       } finally {
         clearTimeout(timer);
@@ -700,9 +742,13 @@ export function registerAchyutaRoutes(params: {
     const systemInstruction =
       "You are Achyuta AI inside Endlif. Give a concise 2-sentence personal safety brief. Never invent sensors, live alerts, or fake statistics.";
 
-    for (const candidate of getModelPipeline(Boolean(topic), "lightweight")) {
+    for (const candidate of orderCandidatesByHealth(getModelPipeline(Boolean(topic), "lightweight"))) {
+      let timedOut = false;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, candidate.timeoutMs);
       try {
         const configObj = buildGenerationConfig({
           systemInstruction,
@@ -731,6 +777,7 @@ export function registerAchyutaRoutes(params: {
           });
         }
       } catch (err: any) {
+        recordModelFailure(candidate.model, err, timedOut);
         console.warn(`[Achyuta Briefing] ${candidate.model} fallback:`, String(err?.message || err).slice(0, 120));
       } finally {
         clearTimeout(timer);

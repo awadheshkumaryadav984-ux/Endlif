@@ -211,23 +211,26 @@ export default function App() {
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          if (parsed.name) {
+          if (parsed && typeof parsed === 'object' && parsed.name) {
             setProfile({
               name: parsed.name,
               gender: parsed.gender || 'Female',
             });
           }
-        } catch (e) {
-          console.error('Failed to parse safety profile in App context', e);
+        } catch {
+          SecureStorage.removeItem('endlif_user_profile');
         }
       }
 
       const savedAvatar = SecureStorage.getItem('endlif_user_avatar');
       if (savedAvatar) {
         try {
-          setAvatar(JSON.parse(savedAvatar));
-        } catch (e) {
-          console.error('Failed to parse safety avatar in App context', e);
+          const parsedAvatar = JSON.parse(savedAvatar);
+          if (parsedAvatar && typeof parsedAvatar === 'object') {
+            setAvatar(parsedAvatar);
+          }
+        } catch {
+          SecureStorage.removeItem('endlif_user_avatar');
         }
       }
     };
@@ -376,7 +379,7 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.5 }}
-            className="absolute inset-0 z-0 pointer-events-none"
+            className="fixed inset-0 z-0 pointer-events-none"
           >
             <PlexusBackground />
           </motion.div>
@@ -483,7 +486,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.15 }}
-              className="flex-1 w-full"
+              className="relative flex-1 w-full"
             >
               <Suspense
                 fallback={
