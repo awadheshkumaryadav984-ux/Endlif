@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { Sparkles, Heart, Star, Shield, Zap, CircleDot } from 'lucide-react';
 
@@ -130,6 +130,14 @@ export default function ThreeDAvatar({
     xl: 'w-8 h-8'
   };
 
+  const sprintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sprintTimerRef.current) clearTimeout(sprintTimerRef.current);
+    };
+  }, []);
+
   // Trigger high-speed 3D flight dash
   const handleAvatarClick = () => {
     if (!interactive || isSprinting) return;
@@ -141,8 +149,10 @@ export default function ThreeDAvatar({
       window.navigator.vibrate([100, 50, 100]);
     }
 
-    setTimeout(() => {
+    if (sprintTimerRef.current) clearTimeout(sprintTimerRef.current);
+    sprintTimerRef.current = setTimeout(() => {
       setIsSprinting(false);
+      sprintTimerRef.current = null;
     }, 1800);
   };
 

@@ -400,20 +400,30 @@ export default function SosView({ onCancelSos, contacts = [], viewedIncidentId =
   useEffect(() => {
     return () => {
       if (holdTimerRef.current) clearInterval(holdTimerRef.current);
+      if (fadeTimerRef.current) clearInterval(fadeTimerRef.current);
     };
   }, []);
 
   return (
-    <div className="fixed inset-0 h-screen w-screen bg-slate-950 text-white z-[120] overflow-y-auto overflow-x-hidden flex flex-col items-center select-none font-sans scrollbar-none pb-16">
+    <div className="fixed inset-0 h-screen w-screen bg-[#07090f] text-white z-[120] overflow-y-auto overflow-x-hidden flex flex-col items-center select-none font-sans scrollbar-none pb-16">
       
-      {/* Background Holographic Topology decoration */}
-      <div className="absolute inset-0 z-0 opacity-15 pointer-events-none">
-        <img 
-          className="w-full h-full object-cover mix-blend-color-dodge filter hue-rotate-15" 
-          alt="Satellite telemetry safety grid background map" 
-          src="https://lh3.googleusercontent.com/aida-public/AB6AXuC29S8YMahIPfgQAJVigeoKe2INCSa6_9HL4wOSJJzTxfGVVPwpgYVQ7Za9i6sV_piNSKZCmWAMEExEDpgAnxyY3EGoxI7JTtmE4F1VrmYPH7_DGUO9EPAagLYo1VvhIkRFixdHb92qBu9YbagALDdccLOe__vx9vqICaKjWfnm2AIin6C35CkP0M_XHH-joch3SNzoxbk5R0781Q8QLwBS8iltim-kYk7yoNmV7a1Uxx5nvbPmDjc6pCXFB8W5fXR5rl02cMezOvQ"
+      {/* Pure CSS Emergency Radial Grid Backdrop (works 100% offline, zero external CDN dependency) */}
+      <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none">
+        <div
+          className="absolute inset-0 opacity-60"
+          style={{
+            background:
+              'radial-gradient(65% 45% at 50% 10%, rgba(225, 29, 72, 0.28) 0%, rgba(7, 9, 15, 0) 70%)',
+          }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/20 via-slate-950/80 to-slate-950" />
+        <div
+          className="absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(248, 113, 113, 0.8) 1px, transparent 1px), linear-gradient(to bottom, rgba(248, 113, 113, 0.8) 1px, transparent 1px)',
+            backgroundSize: '36px 36px',
+          }}
+        />
       </div>
 
       <main className="relative z-10 w-full max-w-[520px] flex-1 flex flex-col justify-between px-5 pt-10 pb-6 items-center text-center space-y-5">

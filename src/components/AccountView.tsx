@@ -42,12 +42,13 @@ import { Bell, LogIn, LogOut } from 'lucide-react';
 
 export default function AccountView({ setScreen }: { setScreen?: (screen: any) => void } = {}) {
   const { user, signInWithGoogle, signOutUser, isSigningIn, authError } = useFirebaseAuth();
-  // Database state
-  const [name, setName] = useState('Adele Vance');
+  // Profile state (no fabricated personal details)
+  const [name, setName] = useState('User');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Female');
-  const [email, setEmail] = useState('adele.vance@example.com');
-  const [devicePhone, setDevicePhone] = useState('+1 (555) 019-9800');
-  const [dob, setDob] = useState('1998-05-14');
+  const [email, setEmail] = useState('');
+  const [devicePhone, setDevicePhone] = useState('');
+  const [dob, setDob] = useState('');
+  const auditIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Interactive 3D Avatar Customizer State (Shield Elephant, Ruby, Tactical Helmet, Active Firewall, Pacing Jog)
   const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>({
@@ -187,29 +188,42 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (auditIntervalRef.current) clearInterval(auditIntervalRef.current);
+    };
+  }, []);
+
   const runSecurityAudit = () => {
+    if (auditIntervalRef.current) {
+      clearInterval(auditIntervalRef.current);
+      auditIntervalRef.current = null;
+    }
     setIsAuditing(true);
     setAuditProgress(0);
     setAuditScore(-1);
     setAuditedResults([]);
 
     const messages = [
-      'Scanning local database layers for vulnerable inputs...',
-      'De-constructing session cookies and checking host authenticity...',
-      'Verifying unapproved script inclusions against CORS filters...',
-      'Pinging secure hardware keying parameters to verify signatures...',
-      'Assessing cryptographic state vectors on physical database files...',
-      'Finalizing threat profile diagnostic score...'
+      'Scanning local storage keys and migration state...',
+      'Checking client-side session and storage hygiene...',
+      'Checking security configuration and CSP expectations...',
+      'Checking device push and verification readiness...',
+      'Assessing obfuscated vault storage coverage...',
+      'Finalizing client-side diagnostic score...'
     ];
 
     let step = 0;
-    const interval = setInterval(() => {
+    auditIntervalRef.current = setInterval(() => {
       step++;
       setActiveAuditMessage(messages[Math.min(Math.floor((step / 100) * messages.length), messages.length - 1)]);
       setAuditProgress(step);
 
       if (step >= 100) {
-        clearInterval(interval);
+        if (auditIntervalRef.current) {
+          clearInterval(auditIntervalRef.current);
+          auditIntervalRef.current = null;
+        }
         const items = performSandboxAudit();
         setAuditedResults(items);
         const total = items.length;
@@ -422,7 +436,7 @@ export default function AccountView({ setScreen }: { setScreen?: (screen: any) =
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-[#131a2a] border border-slate-700/80 py-2 px-3 rounded-xl text-xs font-semibold focus:border-indigo-400 outline-none transition-all text-slate-100 placeholder:text-slate-500"
-                  placeholder="e.g. Adele Vance"
+                  placeholder="Your full name"
                 />
               </div>
 

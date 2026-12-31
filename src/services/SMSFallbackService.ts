@@ -5,6 +5,7 @@
  */
 
 import { Contact, AlertDeliveryStatus } from '../types';
+import { auth } from '../firebase';
 import { AlertAuditLogger } from './AlertAuditLogger';
 import { normalizeToE164, maskPhoneNumber } from './phoneUtils';
 
@@ -87,7 +88,6 @@ export class SMSFallbackService {
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const { auth } = await import('../firebase');
       if (auth.currentUser) {
         const idToken = await auth.currentUser.getIdToken().catch(() => null);
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
