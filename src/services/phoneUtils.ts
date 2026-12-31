@@ -1,11 +1,29 @@
 /**
  * ENDLIF Phone Utilities
  * Standards-compliant E.164 phone number formatting, validation, and privacy masking.
- * Supports national (+91 India, +1 US/Canada, +44 UK, etc.) and global phone numbers.
+ * Supports explicit country dial codes (India +91, US/CA +1, UK +44, AU +61, SG +65, AE +971, etc.)
+ * without silently overriding international numbers.
  */
 
 // Strict E.164 regex: Starts with +, followed by 7 to 15 digits (country code + subscriber number)
 const E164_REGEX = /^\+[1-9]\d{6,14}$/;
+
+export interface CountryDialCode {
+  code: string;
+  dial: string;
+  label: string;
+}
+
+export const COUNTRY_DIAL_CODES: CountryDialCode[] = [
+  { code: 'IN', dial: '+91', label: 'India (+91)' },
+  { code: 'US', dial: '+1', label: 'US / Canada (+1)' },
+  { code: 'GB', dial: '+44', label: 'UK (+44)' },
+  { code: 'EU', dial: '+49', label: 'Germany (+49)' },
+  { code: 'AU', dial: '+61', label: 'Australia (+61)' },
+  { code: 'SG', dial: '+65', label: 'Singapore (+65)' },
+  { code: 'AE', dial: '+971', label: 'UAE (+971)' },
+  { code: 'JP', dial: '+81', label: 'Japan (+81)' },
+];
 
 export interface PhoneValidationResult {
   isValid: boolean;
@@ -16,60 +34,76 @@ export interface PhoneValidationResult {
 }
 
 /**
- * Normalizes an arbitrary phone string into clean E.164 format.
- * If no leading +, defaults to international prefix or preserves input.
+ * Normalizes a phone string into clean E.164 format.
+ * Only prepends a country code when `defaultCountryCode` is explicitly provided
+ * (or the number already starts with `+` / `00`).
  */
-export function normalizeToE164(raw: string, defaultCountryCode = '+91'): string {
+export function normalizeToE164(raw: string, defaultCountryCode = ''): string {
   if (!raw) return '';
   const trimmed = raw.trim();
-  
-  // If already starts with '+', strip non-digits except the leading '+'
+
   if (trimmed.startsWith('+')) {
     const digits = trimmed.slice(1).replace(/\D/g, '');
-    return `+${digits}`;
+    return digits ? `+${digits}` : '';
   }
-  
-  // If starts with '00', replace with '+'
+
   if (trimmed.startsWith('00')) {
     const digits = trimmed.slice(2).replace(/\D/g, '');
-    return `+${digits}`;
+    return digits ? `+${digits}` : '';
   }
-  
+
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
 
-  // If 10 digits and default is +91 (India), prepend +91
-  if (digits.length === 10 && defaultCountryCode) {
-    const prefix = defaultCountryCode.startsWith('+') ? defaultCountryCode : `+${defaultCountryCode}`;
-    return `${prefix}${digits}`;
-  }
+  const prefix = defaultCountryCode
+    ? defaultCountryCode.startsWith('+')
+      ? defaultCountryCode
+      : `+${defaultCountryCode}`
+    : '';
 
-  // If 11 digits starting with 0 in UK or India, strip leading 0 and prepend country code
-  if (digits.length === 11 && digits.startsWith('0')) {
-    return `${defaultCountryCode}${digits.slice(1)}`;
+  if (prefix) {
+    if (digits.length === 10) {
+      return `${prefix}${digits}`;
+    }
+    if (digits.length === 11 && digits.startsWith('0')) {
+      return `${prefix}${digits.slice(1)}`;
+    }
+    return `${prefix}${digits}`;
   }
 
   return `+${digits}`;
 }
 
 export const toE164 = normalizeToE164;
-export const isValidE164 = (raw: string): boolean => validatePhoneNumber(raw).isValid;
+export const isValidE164 = (raw: string, defaultCountryCode = ''): boolean =>
+  validatePhoneNumber(raw, defaultCountryCode).isValid;
 
 /**
  * Validates whether a phone number strictly matches international E.164 format.
  */
-export function validatePhoneNumber(raw: string): PhoneValidationResult {
+export function validatePhoneNumber(raw: string, defaultCountryCode = ''): PhoneValidationResult {
   if (!raw || !raw.trim()) {
     return {
       isValid: false,
       e164: '',
       countryCode: null,
       formatted: '',
-      error: 'Phone number is required.'
+      error: 'Phone number is required.',
     };
   }
 
-  const e164 = normalizeToE164(raw);
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('+') && !trimmed.startsWith('00') && !defaultCountryCode) {
+    return {
+      isValid: false,
+      e164: '',
+      countryCode: null,
+      formatted: raw,
+      error: 'Select a country code or include a leading + (e.g. +919876543210 or +14155552671).',
+    };
+  }
+
+  const e164 = normalizeToE164(trimmed, defaultCountryCode);
 
   if (!E164_REGEX.test(e164)) {
     return {
@@ -77,11 +111,10 @@ export function validatePhoneNumber(raw: string): PhoneValidationResult {
       e164,
       countryCode: null,
       formatted: raw,
-      error: 'Must be a valid international number in E.164 format (e.g. +919876543210 or +14155552671).'
+      error: 'Must be a valid international number in E.164 format (e.g. +919876543210 or +14155552671).',
     };
   }
 
-  // Detect Country Code
   let countryCode: string | null = null;
   if (e164.startsWith('+91')) countryCode = 'IN (+91)';
   else if (e164.startsWith('+1')) countryCode = 'US/CA (+1)';
@@ -90,13 +123,14 @@ export function validatePhoneNumber(raw: string): PhoneValidationResult {
   else if (e164.startsWith('+971')) countryCode = 'AE (+971)';
   else if (e164.startsWith('+65')) countryCode = 'SG (+65)';
   else if (e164.startsWith('+49')) countryCode = 'DE (+49)';
+  else if (e164.startsWith('+81')) countryCode = 'JP (+81)';
   else countryCode = `INTL (${e164.slice(0, 4)})`;
 
   return {
     isValid: true,
     e164,
     countryCode,
-    formatted: formatForDisplay(e164)
+    formatted: formatForDisplay(e164),
   };
 }
 
@@ -106,11 +140,9 @@ export function validatePhoneNumber(raw: string): PhoneValidationResult {
 export function formatForDisplay(e164: string): string {
   if (!e164) return '';
   if (e164.startsWith('+91') && e164.length === 13) {
-    // +91 98765 43210
     return `+91 ${e164.slice(3, 8)} ${e164.slice(8)}`;
   }
   if (e164.startsWith('+1') && e164.length === 12) {
-    // +1 (415) 555-2671
     return `+1 (${e164.slice(2, 5)}) ${e164.slice(5, 8)}-${e164.slice(8)}`;
   }
   if (e164.startsWith('+44') && e164.length >= 12) {
@@ -121,13 +153,12 @@ export function formatForDisplay(e164: string): string {
 
 /**
  * Privacy Shield: Masks phone numbers in logs and public UI views.
- * Example: +91 98765 43210 -> +91 98*** **210
  */
 export function maskPhoneNumber(phone?: string): string {
   if (!phone) return 'Confidential';
   const clean = normalizeToE164(phone);
   if (clean.length < 8) return '••••••••';
-  
+
   const prefix = clean.slice(0, clean.startsWith('+91') ? 5 : 4);
   const suffix = clean.slice(-3);
   return `${prefix}••••${suffix}`;

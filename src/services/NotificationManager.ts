@@ -1,14 +1,15 @@
 /**
  * ENDLIF NotificationManager
  * Orchestrates Primary (FCM) and Secondary Fallbacks (SMS, Email, Phone Call).
- * Tracks delivery progression across recipients with strict status definitions.
+ * Tracks delivery progression across recipients with strict consent and honest status definitions.
  */
 
 import { Contact, AlertDeliveryStatus, RecipientDeliveryRecord } from '../types';
+import { getActiveHelplines } from '../data/emergencyHelplines';
 import { FCMService, FCMPayload } from './FCMService';
 import { SMSFallbackService } from './SMSFallbackService';
 import { EmailFallbackService } from './EmailFallbackService';
-import { maskPhoneNumber, normalizeToE164 } from './phoneUtils';
+import { normalizeToE164 } from './phoneUtils';
 
 export interface MultiChannelDispatchPlan {
   contact: Contact;
@@ -28,14 +29,13 @@ export class NotificationManager {
     return {
       contact,
       primaryChannel: 'fcm',
-      fallbackChannels
+      fallbackChannels,
     };
   }
 
   /**
    * Dispatches emergency notification across primary and fallback channels.
-   * If FCM succeeds with 'FCM Delivered', fallbacks are placed on standby.
-   * If member does not have app or FCM is unconfirmed, fallbacks are activated.
+   * Requires strict explicit consent + emergency opt-in.
    */
   static async dispatchToRecipient(params: {
     contact: Contact;
@@ -57,7 +57,7 @@ export class NotificationManager {
       lastCheckInFormatted,
       locationText,
       messageText,
-      isSimulation = false
+      isSimulation = false,
     } = params;
 
     const baseRecord: Omit<RecipientDeliveryRecord, 'channel' | 'status' | 'detail'> = {
@@ -65,15 +65,28 @@ export class NotificationManager {
       contactName: contact.name,
       contactPhone: contact.phone,
       contactEmail: contact.email,
-      hasAppInstalled: Boolean(contact.hasAppInstalled && contact.fcmToken),
+      hasAppInstalled: Boolean(contact.hasAppInstalled || contact.fcmToken || contact.memberUid),
       timestamp: new Date().toISOString(),
-      isSimulation
+      isSimulation,
     };
 
-    // 1. PRIMARY CHANNEL: FCM (Resolves registered devices by email, memberUid, or explicit token on backend)
-    if ((contact.email || contact.memberUid || (contact.hasAppInstalled && contact.fcmToken)) && contact.optedIntoEmergency !== false) {
+    // Strict consent gate before any dispatch
+    if (contact.consentGiven !== true || contact.optedIntoEmergency !== true) {
+      return {
+        ...baseRecord,
+        channel: 'fcm',
+        status: 'User Not Reachable',
+        detail: 'Skipped: guardian has not granted explicit emergency alert consent.',
+      };
+    }
+
+    // Track FCM outcome so fallback failures never overwrite a real FCM queue acceptance
+    let fcmOutcome: { status: AlertDeliveryStatus; detail: string } | null = null;
+
+    // 1. PRIMARY CHANNEL: FCM
+    if (contact.email || contact.memberUid || (contact.hasAppInstalled && contact.fcmToken)) {
       const fcmPayload: FCMPayload = {
-        title: '🚨 ENDLIF Emergency Safety Alert',
+        title: 'ENDLIF Emergency Safety Alert',
         body: `No safety check-in from ${userName} for ${thresholdDays} days. Please verify immediately.`,
         data: {
           alertId,
@@ -83,26 +96,25 @@ export class NotificationManager {
           lastCheckIn: lastCheckInFormatted,
           location: locationText,
           type: 'EMERGENCY_SAFETY_ALERT',
-          actionUrl: `/?screen=home&alertId=${encodeURIComponent(alertId)}`
-        }
+          actionUrl: `/?screen=home&alertId=${encodeURIComponent(alertId)}`,
+        },
       };
 
       const fcmResult = await FCMService.sendEmergencyAlert(contact, fcmPayload, isSimulation);
-
-      // Note: FCM server acceptance only confirms queuing, not device display.
-      // Only return early for non-emergency/simulation runs when no SMS fallback is configured.
-      if ((fcmResult.status === 'FCM Delivered' || fcmResult.status === 'FCM Sent') && !contact.phone) {
-        return {
-          ...baseRecord,
-          channel: 'fcm',
-          status: fcmResult.status,
-          detail: fcmResult.detail
-        };
+      if (fcmResult.status === 'FCM Delivered' || fcmResult.status === 'FCM Sent') {
+        fcmOutcome = { status: fcmResult.status, detail: fcmResult.detail };
+        if (!contact.phone) {
+          return {
+            ...baseRecord,
+            channel: 'fcm',
+            status: fcmResult.status,
+            detail: fcmResult.detail,
+          };
+        }
       }
-      // Continue to SMS/email fallback for redundancy when phone is present!
     }
 
-    // 2. SECONDARY FALLBACK A: Gateway SMS / Device SMS
+    // 2. SECONDARY FALLBACK A: Gateway SMS
     if (contact.phone) {
       const smsResult = await SMSFallbackService.sendGatewaySms(contact, messageText, isSimulation);
       if (smsResult.status === 'SMS Attempted') {
@@ -110,7 +122,9 @@ export class NotificationManager {
           ...baseRecord,
           channel: 'sms',
           status: 'SMS Attempted',
-          detail: smsResult.detail
+          detail: fcmOutcome
+            ? `${fcmOutcome.detail} | SMS fallback: ${smsResult.detail}`
+            : smsResult.detail,
         };
       }
     }
@@ -123,7 +137,7 @@ export class NotificationManager {
         thresholdDays,
         lastCheckInFormatted,
         locationText,
-        isSimulation
+        isSimulation,
       });
 
       if (emailResult.status === 'Email Sent') {
@@ -131,15 +145,26 @@ export class NotificationManager {
           ...baseRecord,
           channel: 'email',
           status: 'Email Sent',
-          detail: emailResult.detail
+          detail: fcmOutcome
+            ? `${fcmOutcome.detail} | Email fallback: ${emailResult.detail}`
+            : emailResult.detail,
         };
       }
     }
 
-    // 4. If all automated attempts failed or no channels configured
+    // Preserve real FCM acceptance if fallbacks were unavailable
+    if (fcmOutcome) {
+      return {
+        ...baseRecord,
+        channel: 'fcm',
+        status: fcmOutcome.status,
+        detail: `${fcmOutcome.detail} (secondary SMS/email fallback not configured).`,
+      };
+    }
+
     return {
       ...baseRecord,
-      channel: contact.phone ? 'sms' : (contact.email ? 'email' : 'fcm'),
+      channel: contact.phone ? 'sms' : contact.email ? 'email' : 'fcm',
       status: contact.phone || contact.email ? 'Delivery Failed' : 'User Not Reachable',
       detail: isSimulation
         ? 'Simulation: Recipient has no active FCM token, valid phone, or email configured.'
@@ -148,12 +173,13 @@ export class NotificationManager {
   }
 
   /**
-   * Generates direct emergency phone dialer intent for a guardian.
+   * Generates direct emergency phone dialer intent for a guardian (falls back to regional unified number).
    */
   static initiateEmergencyCall(phoneOrContact: string | Contact): { success: boolean; dialUrl: string } {
-    const rawPhone = typeof phoneOrContact === 'string' ? phoneOrContact : (phoneOrContact?.phone || '');
+    const rawPhone = typeof phoneOrContact === 'string' ? phoneOrContact : phoneOrContact?.phone || '';
     const e164 = normalizeToE164(rawPhone);
-    const dialUrl = e164 ? `tel:${e164}` : `tel:112`;
+    const fallbackUnified = getActiveHelplines().numbers.unified.replace(/[^\d+]/g, '') || '112';
+    const dialUrl = e164 ? `tel:${e164}` : `tel:${fallbackUnified}`;
     if (typeof window !== 'undefined') {
       try {
         window.location.href = dialUrl;

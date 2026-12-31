@@ -20,6 +20,7 @@ import {
   ExternalLink,
   CheckCircle2,
   AlertCircle,
+  MapPin,
 } from 'lucide-react';
 import {
   Contact,
@@ -48,6 +49,19 @@ interface NotificationCenterModalProps {
   contacts?: Contact[];
 }
 
+function getSafeMapsUrl(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Invalid URL
+  }
+  return null;
+}
+
 export default function NotificationCenterModal({
   isOpen,
   onClose,
@@ -69,7 +83,6 @@ export default function NotificationCenterModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  // Push & Devices state
   const [pushStatus, setPushStatus] = useState<{
     supported: boolean;
     permission: PushPermissionStatus;
@@ -87,7 +100,6 @@ export default function NotificationCenterModal({
   const [pushActionMessage, setPushActionMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
-  // Dev Test Lab state
   const [testCategory, setTestCategory] = useState<NotificationCategory>('general');
   const [isRunningTest, setIsRunningTest] = useState(false);
   const [countdownSec, setCountdownSec] = useState(0);
@@ -158,7 +170,7 @@ export default function NotificationCenterModal({
       });
       await NotificationHistoryService.addNotification({
         category: 'general',
-        title: '🔔 Web Push Notifications Enabled',
+        title: 'Web Push Notifications Enabled',
         message: `This device is now registered with Firebase Cloud Messaging (${maskFcmToken(res.token)}).`,
         actionScreen: 'home',
         read: true,
@@ -194,7 +206,7 @@ export default function NotificationCenterModal({
 
   const handleCopyToken = () => {
     if (!pushStatus.currentToken) return;
-    navigator.clipboard.writeText(pushStatus.currentToken);
+    navigator.clipboard.writeText(pushStatus.currentToken).catch(() => {});
     setCopiedToken(true);
     setTimeout(() => setCopiedToken(false), 2000);
   };
@@ -261,26 +273,26 @@ export default function NotificationCenterModal({
       case 'emergency_sos':
         return {
           label: 'Emergency SOS',
-          badge: 'bg-rose-500/15 text-rose-600 border-rose-500/30',
-          icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />,
+          badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+          icon: <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />,
         };
       case 'missed_checkin':
         return {
           label: 'Missed Check-in',
-          badge: 'bg-amber-500/15 text-amber-700 border-amber-500/30',
-          icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />,
+          badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
         };
       case 'checkin_reminder':
         return {
           label: 'Check-in Reminder',
-          badge: 'bg-indigo-500/15 text-indigo-700 border-indigo-500/30',
-          icon: <Clock className="w-3.5 h-3.5 text-indigo-600" />,
+          badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+          icon: <Clock className="w-3.5 h-3.5 text-indigo-400" />,
         };
       default:
         return {
           label: 'General',
-          badge: 'bg-slate-500/15 text-slate-700 border-slate-500/30',
-          icon: <Info className="w-3.5 h-3.5 text-slate-600" />,
+          badge: 'bg-slate-700/40 text-slate-300 border-slate-700/60',
+          icon: <Info className="w-3.5 h-3.5 text-slate-400" />,
         };
     }
   };
@@ -292,25 +304,28 @@ export default function NotificationCenterModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="notification-center-title"
-          className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-[110] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            className="bg-white border border-slate-200 rounded-[28px] shadow-2xl max-w-[540px] w-full max-h-[88vh] flex flex-col overflow-hidden text-left text-slate-800"
+            className="bg-[#0d121d] border border-slate-800 rounded-[28px] shadow-2xl max-w-[540px] w-full max-h-[88vh] flex flex-col overflow-hidden text-left text-slate-100"
           >
             {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+            <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between bg-[#0f1624]">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 flex items-center justify-center">
                   <Bell className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <h2 id="notification-center-title" className="text-base font-black text-slate-900 leading-tight">
-                    Notification Center &amp; FCM
+                  <h2 id="notification-center-title" className="text-base font-black text-slate-50 leading-tight">
+                    Notification Center
                   </h2>
-                  <p className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">
+                  <p className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
                     {unreadCount} unread • Web Push HTTP v1
                   </p>
                 </div>
@@ -320,29 +335,29 @@ export default function NotificationCenterModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close notification center"
-                className="w-8 h-8 rounded-full bg-slate-200/70 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
                 title="Close Notification Center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Primary 3-Tab Switcher */}
-            <div className="px-5 pt-3 pb-2 border-b border-slate-100 bg-white">
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl text-[11px] font-black">
+            {/* Tab Switcher */}
+            <div className="px-5 pt-3 pb-2 border-b border-slate-800/70 bg-[#0d121d]">
+              <div className={`grid ${import.meta.env.DEV ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-[#07090f] p-1 rounded-xl border border-slate-800/80 text-[11px] font-black`}>
                 <button
                   type="button"
                   onClick={() => setActiveTab('history')}
                   className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     activeTab === 'history'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-[#1a2337] text-slate-50 border border-slate-700/80'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
                   }`}
                 >
                   <Bell className="w-3.5 h-3.5" />
                   <span>History</span>
                   {unreadCount > 0 && (
-                    <span className="bg-rose-600 text-white text-[9px] px-1.5 rounded-full">
+                    <span className="bg-rose-600 text-white text-[9px] px-1.5 rounded-full tabular-nums">
                       {unreadCount}
                     </span>
                   )}
@@ -353,8 +368,8 @@ export default function NotificationCenterModal({
                   onClick={() => setActiveTab('devices')}
                   className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     activeTab === 'devices'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-[#1a2337] text-slate-50 border border-slate-700/80'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5" />
@@ -367,8 +382,8 @@ export default function NotificationCenterModal({
                     onClick={() => setActiveTab('test')}
                     className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                       activeTab === 'test'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
+                        ? 'bg-[#1a2337] text-slate-50 border border-slate-700/80'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
                     <FlaskConical className="w-3.5 h-3.5" />
@@ -382,15 +397,14 @@ export default function NotificationCenterModal({
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {activeTab === 'history' && (
                 <>
-                  {/* Category filters & Mark all read */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {(
                         [
                           { id: 'all', label: 'All' },
-                          { id: 'emergency_sos', label: 'SOS Alerts' },
+                          { id: 'emergency_sos', label: 'SOS' },
                           { id: 'checkin_reminder', label: 'Reminders' },
-                          { id: 'missed_checkin', label: 'Missed Check-in' },
+                          { id: 'missed_checkin', label: 'Missed' },
                           { id: 'general', label: 'General' },
                         ] as const
                       ).map((cat) => (
@@ -400,8 +414,8 @@ export default function NotificationCenterModal({
                           onClick={() => setCategoryFilter(cat.id)}
                           className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer border ${
                             categoryFilter === cat.id
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              ? 'bg-indigo-600 text-white border-indigo-500'
+                              : 'bg-[#131a2a] text-slate-300 border-slate-800 hover:bg-[#1a2337]'
                           }`}
                         >
                           {cat.label}
@@ -413,7 +427,7 @@ export default function NotificationCenterModal({
                       <button
                         type="button"
                         onClick={() => NotificationHistoryService.markAllAsRead()}
-                        className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
+                        className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer"
                       >
                         <CheckCheck className="w-3.5 h-3.5" />
                         <span>Mark all read</span>
@@ -421,21 +435,21 @@ export default function NotificationCenterModal({
                     )}
                   </div>
 
-                  {/* Notification List */}
                   {filteredNotifications.length === 0 ? (
-                    <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center space-y-2">
-                      <Bell className="w-8 h-8 text-slate-300 mx-auto" />
-                      <p className="text-xs font-bold text-slate-600">
+                    <div className="bg-[#111827]/70 border border-dashed border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                      <Bell className="w-8 h-8 text-slate-600 mx-auto" />
+                      <p className="text-xs font-bold text-slate-300">
                         No notifications in {categoryFilter === 'all' ? 'history' : NOTIFICATION_CATEGORY_LABELS[categoryFilter]}
                       </p>
-                      <p className="text-[11px] text-slate-400">
-                        Emergency SOS alerts, daily safety check-in reminders, missed check-in escalations, and push test events appear here.
+                      <p className="text-[11px] text-slate-500">
+                        Emergency SOS alerts, check-in reminders, and escalations appear here.
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       {filteredNotifications.map((item) => {
                         const meta = getCategoryMeta(item.category);
+                        const safeMapsUrl = getSafeMapsUrl(item.mapsUrl);
                         return (
                           <div
                             key={item.id}
@@ -444,12 +458,14 @@ export default function NotificationCenterModal({
                               if (item.actionScreen) {
                                 onClose();
                                 onNavigate(item.actionScreen, item.incidentId);
+                              } else if (safeMapsUrl) {
+                                window.open(safeMapsUrl, '_blank', 'noopener,noreferrer');
                               }
                             }}
                             className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1.5 ${
                               item.read
-                                ? 'bg-slate-50/60 border-slate-200/80 hover:bg-slate-50'
-                                : 'bg-indigo-50/50 border-indigo-200 hover:bg-indigo-50/80 shadow-2xs'
+                                ? 'bg-[#111827]/80 border-slate-800/80 hover:border-slate-700'
+                                : 'bg-indigo-950/35 border-indigo-500/40 hover:border-indigo-400/60'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -461,12 +477,12 @@ export default function NotificationCenterModal({
                               </span>
                               <div className="flex items-center gap-2">
                                 {!item.read && (
-                                  <span className="inline-flex items-center gap-1 text-[9px] font-black text-indigo-600 uppercase">
-                                    <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
+                                  <span className="inline-flex items-center gap-1 text-[9px] font-black text-indigo-400 uppercase">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
                                     Unread
                                   </span>
                                 )}
-                                <span className="text-[9.5px] font-mono text-slate-400">
+                                <span className="text-[9.5px] font-mono text-slate-500 tabular-nums">
                                   {new Date(item.createdAt).toLocaleString([], {
                                     month: 'short',
                                     day: 'numeric',
@@ -477,22 +493,39 @@ export default function NotificationCenterModal({
                               </div>
                             </div>
 
-                            <h4 className="text-xs font-black text-slate-900 leading-snug">
+                            <h4 className="text-xs font-black text-slate-100 leading-snug">
                               {item.title}
                             </h4>
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
+                            <p className="text-[11px] text-slate-400 leading-relaxed">
                               {item.message}
                             </p>
 
-                            {(item.actionScreen || item.mapsUrl) && (
-                              <div className="pt-1 flex items-center justify-between text-[10px] font-bold text-indigo-600">
-                                <span className="flex items-center gap-1">
-                                  <ExternalLink className="w-3 h-3" />
-                                  {item.incidentId ? `Open Emergency Incident (${item.incidentId})` : 'Open ENDLIF Screen'}
-                                </span>
-                                <span className="text-[9px] font-mono text-slate-400">
-                                  {item.read ? 'Read' : 'Tap to view'}
-                                </span>
+                            {(item.actionScreen || safeMapsUrl) && (
+                              <div className="pt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                                {item.actionScreen ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-400">
+                                    <ExternalLink className="w-3 h-3" />
+                                    {item.incidentId ? `Open Incident (${item.incidentId})` : 'Open Screen'}
+                                  </span>
+                                ) : (
+                                  <span />
+                                )}
+
+                                {safeMapsUrl && (
+                                  <a
+                                    href={safeMapsUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (!item.read) NotificationHistoryService.markAsRead(item.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-[10px] font-bold transition-colors"
+                                  >
+                                    <MapPin className="w-3 h-3" />
+                                    Open Maps
+                                  </a>
+                                )}
                               </div>
                             )}
                           </div>
@@ -505,14 +538,14 @@ export default function NotificationCenterModal({
 
               {activeTab === 'devices' && (
                 <div className="space-y-4">
-                  {/* Account Authentication Card */}
-                  <div className="bg-slate-900 text-white rounded-2xl p-4 space-y-3">
+                  {/* Account Identity Card */}
+                  <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-[9px] font-mono uppercase tracking-widest text-indigo-300 block">
                           Firebase Account Identity
                         </span>
-                        <p className="text-xs font-black mt-0.5">
+                        <p className="text-xs font-black text-slate-100 mt-0.5 truncate">
                           {user ? user.email || user.displayName : 'Not Signed In'}
                         </p>
                       </div>
@@ -520,7 +553,7 @@ export default function NotificationCenterModal({
                         <button
                           type="button"
                           onClick={() => signOutUser()}
-                          className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="shrink-0 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <LogOut className="w-3.5 h-3.5" />
                           <span>Sign Out</span>
@@ -530,86 +563,82 @@ export default function NotificationCenterModal({
                           type="button"
                           disabled={isSigningIn}
                           onClick={() => signInWithGoogle()}
-                          className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="shrink-0 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <LogIn className="w-3.5 h-3.5" />
-                          <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                          <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
                         </button>
                       )}
                     </div>
                     {authError && (
-                      <p className="text-[10px] text-rose-300 font-mono">{authError}</p>
+                      <p className="text-[10px] text-rose-400 font-mono">{authError}</p>
                     )}
-                    <p className="text-[10px] text-slate-300 leading-relaxed">
-                      Sign in so ENDLIF can bind your device FCM tokens to your verified Firebase identity and verify Safety Circle authorization before sharing emergency alerts or live GPS.
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Bind your device push tokens to your verified Firebase account so Safety Circle alerts arrive reliably.
                     </p>
                   </div>
 
-                  {/* Permission & Setup Explanation */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-xs font-black text-slate-900">
-                          Why Enable Browser Push Notifications?
-                        </h3>
-                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                          ENDLIF uses Firebase Cloud Messaging (FCM) to deliver instant SOS alerts, missed safety check-in escalations, and daily check-in reminders even when the app is in the background or closed.
-                        </p>
-                      </div>
+                  {/* Push Diagnostic Card */}
+                  <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div>
+                      <h3 className="text-xs font-black text-slate-100">
+                        Browser Push Diagnostics
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                        Firebase Cloud Messaging (FCM) delivers SOS alerts and missed check-in escalations even when this tab is in the background.
+                      </p>
                     </div>
 
-                    {/* Diagnostic Grid */}
                     <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
-                      <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-                        <span className="text-slate-400 block">Browser Support</span>
-                        <span className={`font-black ${pushStatus.supported ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                        <span className="text-slate-500 block">Browser Support</span>
+                        <span className={`font-black ${pushStatus.supported ? 'text-emerald-400' : 'text-rose-400'}`}>
                           {pushStatus.supported ? 'Supported' : 'Unsupported'}
                         </span>
                       </div>
-                      <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-                        <span className="text-slate-400 block">Permission</span>
+                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                        <span className="text-slate-500 block">Permission</span>
                         <span
                           className={`font-black uppercase ${
                             pushStatus.permission === 'granted'
-                              ? 'text-emerald-600'
+                              ? 'text-emerald-400'
                               : pushStatus.permission === 'denied'
-                              ? 'text-rose-600'
-                              : 'text-amber-600'
+                              ? 'text-rose-400'
+                              : 'text-amber-400'
                           }`}
                         >
                           {pushStatus.permission}
                         </span>
                       </div>
-                      <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-                        <span className="text-slate-400 block">VAPID Public Key</span>
-                        <span className={`font-black ${pushStatus.vapidConfigured ? 'text-emerald-600' : 'text-amber-600'}`}>
-                          {pushStatus.vapidConfigured ? 'Configured' : 'Missing Env Key'}
+                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                        <span className="text-slate-500 block">VAPID Public Key</span>
+                        <span className={`font-black ${pushStatus.vapidConfigured ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {pushStatus.vapidConfigured ? 'Configured' : 'Missing Key'}
                         </span>
                       </div>
-                      <div className="bg-white border border-slate-200 rounded-xl p-2.5">
-                        <span className="text-slate-400 block">This Device Token</span>
-                        <span className="font-black text-slate-800 truncate block">
+                      <div className="bg-[#07090f] border border-slate-800 rounded-xl p-2.5">
+                        <span className="text-slate-500 block">This Device Token</span>
+                        <span className="font-black text-slate-200 truncate block">
                           {pushStatus.currentToken ? maskFcmToken(pushStatus.currentToken) : 'Not Registered'}
                         </span>
                       </div>
                     </div>
 
-                    {/* Unsupported / Denied guidance */}
                     {!pushStatus.supported && pushStatus.unsupportedReason && (
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-[11px] text-rose-800 flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 text-[11px] text-rose-200 flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                         <span>{pushStatus.unsupportedReason}</span>
                       </div>
                     )}
 
                     {pushStatus.permission === 'denied' && (
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-[11px] text-rose-800 space-y-1">
+                      <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 text-[11px] text-rose-200 space-y-1">
                         <p className="font-black flex items-center gap-1.5">
-                          <AlertCircle className="w-4 h-4 text-rose-600" />
+                          <AlertCircle className="w-4 h-4 text-rose-400" />
                           Notifications Blocked in Browser Settings
                         </p>
-                        <p>
-                          Click the site settings / lock icon in your browser address bar, set <strong>Notifications</strong> to <strong>Allow</strong>, reload the page, and tap Register Device again.
+                        <p className="text-rose-300/90">
+                          Click the site settings icon in your address bar, set <strong>Notifications</strong> to <strong>Allow</strong>, reload, and tap Register again.
                         </p>
                       </div>
                     )}
@@ -618,14 +647,14 @@ export default function NotificationCenterModal({
                       <div
                         className={`rounded-xl p-3 text-[11px] font-mono border flex items-start gap-2 ${
                           pushActionMessage.type === 'success'
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                            : 'bg-rose-50 border-rose-200 text-rose-800'
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                            : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
                         }`}
                       >
                         {pushActionMessage.type === 'success' ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                         ) : (
-                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                         )}
                         <span>{pushActionMessage.text}</span>
                       </div>
@@ -644,7 +673,7 @@ export default function NotificationCenterModal({
                             ? 'Registering...'
                             : pushStatus.currentToken
                             ? 'Sync Device Token'
-                            : 'Enable Web Push & Register Device'}
+                            : 'Enable Web Push'}
                         </span>
                       </button>
 
@@ -654,7 +683,7 @@ export default function NotificationCenterModal({
                             type="button"
                             disabled={isRegisteringPush}
                             onClick={handleRefreshToken}
-                            className="py-2.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer flex items-center gap-1"
+                            className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer flex items-center gap-1"
                             title="Rotate / Refresh FCM Token"
                           >
                             <RefreshCw className={`w-3.5 h-3.5 ${isRegisteringPush ? 'animate-spin' : ''}`} />
@@ -663,33 +692,34 @@ export default function NotificationCenterModal({
                           <button
                             type="button"
                             onClick={handleCopyToken}
-                            className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                            aria-label="Copy FCM token"
+                            className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer flex items-center gap-1"
                             title="Copy Full FCM Token"
                           >
-                            {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                            {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                           </button>
                         </>
                       )}
                     </div>
                   </div>
 
-                  {/* Registered Devices List */}
+                  {/* Registered Devices */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 font-mono">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono">
                         Registered Devices ({devices.length})
                       </span>
                       <button
                         type="button"
                         onClick={loadPushDiagnostics}
-                        className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer flex items-center gap-1"
+                        className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 cursor-pointer flex items-center gap-1"
                       >
                         <RefreshCw className="w-3 h-3" /> Reload
                       </button>
                     </div>
 
                     {devices.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
+                      <p className="text-[11px] text-slate-500 bg-[#111827] border border-slate-800 rounded-xl p-3 text-center">
                         No devices registered yet for this account.
                       </p>
                     ) : (
@@ -697,22 +727,22 @@ export default function NotificationCenterModal({
                         {devices.map((dev) => (
                           <div
                             key={dev.id}
-                            className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                            className="bg-[#111827] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-black text-slate-900">{dev.platform}</span>
+                                <span className="font-black text-slate-100">{dev.platform}</span>
                                 {dev.isCurrentDevice && (
-                                  <span className="text-[9px] font-mono bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">
+                                  <span className="text-[9px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded font-bold">
                                     THIS DEVICE
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[10px] font-mono text-slate-500 truncate mt-0.5">
+                              <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
                                 {dev.maskedToken}
                               </p>
                             </div>
-                            <span className="text-[9px] font-mono text-slate-400 shrink-0">
+                            <span className="text-[9px] font-mono text-slate-500 shrink-0 tabular-nums">
                               {new Date(dev.updatedAt).toLocaleDateString()}
                             </span>
                           </div>
@@ -723,26 +753,26 @@ export default function NotificationCenterModal({
                 </div>
               )}
 
-              {activeTab === 'test' && (
+              {activeTab === 'test' && import.meta.env.DEV && (
                 <div className="space-y-4">
-                  <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-3.5 text-[11px] text-indigo-950 space-y-1">
-                    <p className="font-black flex items-center gap-1.5">
-                      <FlaskConical className="w-4 h-4 text-indigo-600" />
-                      Development FCM Test Suite (Real FCM HTTP v1)
+                  <div className="bg-indigo-500/10 border border-indigo-500/30 rounded-2xl p-3.5 text-[11px] text-indigo-200 space-y-1">
+                    <p className="font-black flex items-center gap-1.5 text-indigo-100">
+                      <FlaskConical className="w-4 h-4 text-indigo-400" />
+                      Development FCM Test Suite
                     </p>
-                    <p className="text-indigo-800 leading-relaxed">
-                      These actions dispatch real server-side FCM HTTP v1 pushes via <code>/api/fcm/test</code>. Nothing is mocked—if backend service account credentials or device tokens are missing, the raw server diagnostic is displayed.
+                    <p className="text-indigo-200/80 leading-relaxed">
+                      Dispatches real server-side FCM HTTP v1 requests via <code>/api/fcm/test</code>.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1.5 font-mono">
-                      Notification Category for Self Test
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1.5 font-mono">
+                      Notification Category
                     </label>
                     <select
                       value={testCategory}
                       onChange={(e) => setTestCategory(e.target.value as NotificationCategory)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 outline-none"
+                      className="w-full bg-[#111827] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-100 outline-none"
                     >
                       <option value="general">General Application Notification</option>
                       <option value="checkin_reminder">Safety Check-in Reminder</option>
@@ -756,13 +786,13 @@ export default function NotificationCenterModal({
                       type="button"
                       disabled={isRunningTest}
                       onClick={() => runDevTest('self')}
-                      className="p-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-left space-y-0.5 cursor-pointer disabled:opacity-50"
+                      className="p-3 rounded-xl bg-[#131a2a] hover:bg-[#1a2337] border border-slate-700 text-slate-100 text-left space-y-0.5 cursor-pointer disabled:opacity-50"
                     >
                       <span className="text-xs font-black flex items-center gap-1.5">
                         <Send className="w-3.5 h-3.5 text-indigo-400" />
                         Foreground Push Test
                       </span>
-                      <span className="text-[10px] text-slate-300 block">
+                      <span className="text-[10px] text-slate-400 block">
                         Sends immediately while tab is active
                       </span>
                     </button>
@@ -775,10 +805,10 @@ export default function NotificationCenterModal({
                     >
                       <span className="text-xs font-black flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" />
-                        {countdownSec > 0 ? `Sending in ${countdownSec}s...` : 'Background / Closed Test (5s)'}
+                        {countdownSec > 0 ? `Sending in ${countdownSec}s...` : 'Background Test (5s)'}
                       </span>
                       <span className="text-[10px] text-indigo-100 block">
-                        Trigger then switch/close browser within 5s
+                        Switch tabs within 5s to verify SW
                       </span>
                     </button>
 
@@ -793,7 +823,7 @@ export default function NotificationCenterModal({
                         Circle SOS Push Test
                       </span>
                       <span className="text-[10px] text-rose-100 block">
-                        Targets only authorized Circle members
+                        Targets consenting Circle members
                       </span>
                     </button>
 
@@ -805,10 +835,10 @@ export default function NotificationCenterModal({
                     >
                       <span className="text-xs font-black flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        Missed Check-in Push Test
+                        Missed Check-in Test
                       </span>
                       <span className="text-[10px] text-amber-100 block">
-                        Tests deadline escalation notification
+                        Tests escalation notification
                       </span>
                     </button>
 
@@ -816,14 +846,14 @@ export default function NotificationCenterModal({
                       type="button"
                       disabled={isRegisteringPush}
                       onClick={handleRefreshToken}
-                      className="p-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-left space-y-0.5 cursor-pointer disabled:opacity-50"
+                      className="p-3 rounded-xl bg-[#131a2a] hover:bg-[#1a2337] border border-slate-700 text-slate-100 text-left space-y-0.5 cursor-pointer disabled:opacity-50"
                     >
                       <span className="text-xs font-black flex items-center gap-1.5">
-                        <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
+                        <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
                         Token Refresh Test
                       </span>
-                      <span className="text-[10px] text-slate-500 block">
-                        Rotates FCM token &amp; updates backend
+                      <span className="text-[10px] text-slate-400 block">
+                        Rotates FCM token &amp; syncs
                       </span>
                     </button>
 
@@ -831,20 +861,20 @@ export default function NotificationCenterModal({
                       type="button"
                       disabled={isRunningTest}
                       onClick={() => runDevTest('invalid_token')}
-                      className="p-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-left space-y-0.5 cursor-pointer disabled:opacity-50"
+                      className="p-3 rounded-xl bg-[#131a2a] hover:bg-[#1a2337] border border-slate-700 text-slate-100 text-left space-y-0.5 cursor-pointer disabled:opacity-50"
                     >
                       <span className="text-xs font-black flex items-center gap-1.5">
-                        <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                        Invalid Token Cleanup Test
+                        <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                        Invalid Token Cleanup
                       </span>
-                      <span className="text-[10px] text-slate-500 block">
-                        Verifies stale token detection &amp; removal
+                      <span className="text-[10px] text-slate-400 block">
+                        Verifies stale token removal
                       </span>
                     </button>
                   </div>
 
                   {testResultLog && (
-                    <div className="bg-slate-950 text-emerald-300 rounded-2xl p-3.5 font-mono text-[10px] overflow-x-auto max-h-52">
+                    <div className="bg-[#07090f] border border-slate-800 text-emerald-300 rounded-2xl p-3.5 font-mono text-[10px] overflow-x-auto max-h-52">
                       <pre className="whitespace-pre-wrap break-all">{testResultLog}</pre>
                     </div>
                   )}

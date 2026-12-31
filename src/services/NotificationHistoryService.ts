@@ -24,6 +24,11 @@ import { SecureStorage } from '../utils/security';
 const LOCAL_NOTIF_KEY = 'endlif_notification_history';
 const MAX_LOCAL_NOTIFS = 100;
 
+function getScopedNotifKey(): string {
+  const uid = auth.currentUser?.uid;
+  return uid ? `${LOCAL_NOTIF_KEY}_${uid}` : LOCAL_NOTIF_KEY;
+}
+
 export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> = {
   emergency_sos: 'Emergency SOS Alerts',
   checkin_reminder: 'Safety Check-in Reminders',
@@ -34,7 +39,7 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> 
 class NotificationHistoryServiceClass {
   private loadLocal(): EndlifNotificationItem[] {
     try {
-      const raw = SecureStorage.getItem(LOCAL_NOTIF_KEY);
+      const raw = SecureStorage.getItem(getScopedNotifKey());
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
@@ -45,7 +50,7 @@ class NotificationHistoryServiceClass {
 
   private saveLocal(items: EndlifNotificationItem[]) {
     try {
-      SecureStorage.setItem(LOCAL_NOTIF_KEY, JSON.stringify(items.slice(0, MAX_LOCAL_NOTIFS)));
+      SecureStorage.setItem(getScopedNotifKey(), JSON.stringify(items.slice(0, MAX_LOCAL_NOTIFS)));
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('endlif_notifications_updated', { detail: items }));
       }
@@ -75,7 +80,7 @@ class NotificationHistoryServiceClass {
     isTest?: boolean;
     read?: boolean;
   }): Promise<EndlifNotificationItem> {
-    const uid = auth.currentUser?.uid || 'local_device';
+    const uid = auth.currentUser?.uid || 'unauthenticated';
     const notifId = input.id || `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const nowIso = new Date().toISOString();
 

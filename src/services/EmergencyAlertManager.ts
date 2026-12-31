@@ -17,6 +17,11 @@ import { SecureStorage } from '../utils/security';
 
 const ACTIVE_ALERT_KEY = 'endlif_current_emergency_alert';
 
+function getScopedAlertKey(): string {
+  const uid = auth.currentUser?.uid;
+  return uid ? `${ACTIVE_ALERT_KEY}_${uid}` : ACTIVE_ALERT_KEY;
+}
+
 class EmergencyAlertManagerClass {
   private currentAlert: EmergencySafetyAlert | null = null;
   private isBroadcasting = false;
@@ -26,21 +31,24 @@ class EmergencyAlertManagerClass {
   }
 
   private loadActiveAlert() {
-    const raw = SecureStorage.getItem(ACTIVE_ALERT_KEY);
+    const raw = SecureStorage.getItem(getScopedAlertKey());
     if (raw) {
       try {
         this.currentAlert = JSON.parse(raw);
       } catch {
         this.currentAlert = null;
       }
+    } else {
+      this.currentAlert = null;
     }
   }
 
   private persistActiveAlert() {
+    const key = getScopedAlertKey();
     if (this.currentAlert) {
-      SecureStorage.setItem(ACTIVE_ALERT_KEY, JSON.stringify(this.currentAlert));
+      SecureStorage.setItem(key, JSON.stringify(this.currentAlert));
     } else {
-      SecureStorage.removeItem(ACTIVE_ALERT_KEY);
+      SecureStorage.removeItem(key);
     }
   }
 
@@ -65,9 +73,7 @@ class EmergencyAlertManagerClass {
     // If threshold not exceeded, resolve any active alert
     if (!checkInState.isThresholdExceeded) {
       if (this.currentAlert && this.currentAlert.status === 'active') {
-        this.currentAlert.status = 'resolved';
-        this.persistActiveAlert();
-        this.notifyAlertUpdate();
+        this.resolveAlert();
       }
       return { alert: null, triggered: false };
     }
@@ -86,7 +92,7 @@ class EmergencyAlertManagerClass {
     try {
       const contacts = options?.customContacts || SafetyCircleManager.getContacts();
       const eligibleGuardians = SafetyCircleManager.getEligibleEmergencyRecipients(contacts);
-      const userName = options?.profileName || auth.currentUser?.displayName || 'Adele Vance';
+      const userName = options?.profileName || auth.currentUser?.displayName || 'ENDLIF User';
 
       // 1. Resolve Location
       const locationSnapshot = await LocationService.updateCurrentLocation();
@@ -109,22 +115,25 @@ class EmergencyAlertManagerClass {
       const alertId = `alert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const alertCreationTime = new Date().toISOString();
 
-      const initialRecipients: RecipientDeliveryRecord[] = eligibleGuardians.map((c) => ({
-        contactId: c.id,
-        contactName: c.name,
-        contactPhone: c.phone,
-        contactEmail: c.email,
-        hasAppInstalled: Boolean((c.fcmToken && !c.fcmToken.startsWith('fcm_')) || c.email || c.memberUid),
-        channel: c.email || c.memberUid || c.hasAppInstalled ? 'fcm' : c.phone ? 'sms' : 'email',
-        status: 'Alert Created',
-        timestamp: alertCreationTime,
-        detail: 'Emergency alert record created. Preparing automated FCM dispatch queue.',
-        isSimulation: checkInState.isSimulation,
-      }));
+      const initialRecipients: RecipientDeliveryRecord[] = eligibleGuardians.map((c) => {
+        const hasRealApp = Boolean((c.fcmToken && !c.fcmToken.startsWith('fcm_')) || c.memberUid);
+        return {
+          contactId: c.id,
+          contactName: c.name,
+          contactPhone: c.phone,
+          contactEmail: c.email,
+          hasAppInstalled: hasRealApp,
+          channel: hasRealApp ? 'fcm' : c.phone ? 'sms' : 'email',
+          status: 'Alert Created',
+          timestamp: alertCreationTime,
+          detail: 'Emergency alert record created. Preparing automated dispatch queue.',
+          isSimulation: checkInState.isSimulation,
+        };
+      });
 
       const newAlert: EmergencySafetyAlert = {
         id: alertId,
-        userId: auth.currentUser?.uid || 'local_default',
+        userId: auth.currentUser?.uid || 'unauthenticated',
         userName,
         thresholdDays: checkInState.thresholdDays,
         missedDays: checkInState.missedDays,
@@ -155,8 +164,8 @@ class EmergencyAlertManagerClass {
       NotificationHistoryService.addNotification({
         id: `notif_missed_${alertId}`,
         category: 'missed_checkin',
-        title: `⚠️ Missed Check-in Escalation (${checkInState.missedDays}d)`,
-        message: `No safety check-in for ${checkInState.missedDays} days (threshold: ${checkInState.thresholdDays}d). Notifying ${eligibleGuardians.length} Circle member(s).`,
+        title: `Missed Check-in Escalation (${checkInState.missedDays}d)`,
+        message: `No safety check-in for ${checkInState.missedDays} days (threshold: ${checkInState.thresholdDays}d). Notifying ${eligibleGuardians.length} consenting Circle member(s).`,
         actionScreen: 'home',
         senderName: userName,
         isTest: checkInState.isSimulation,
@@ -195,13 +204,20 @@ class EmergencyAlertManagerClass {
   }
 
   /**
-   * Resets active alert (e.g. after user checks in or manually verifies).
+   * Resets active alert locally AND notifies the backend so server-side escalation clears.
    */
   resolveAlert() {
     if (this.currentAlert) {
+      const resolvedId = this.currentAlert.id;
       this.currentAlert.status = 'resolved';
       this.persistActiveAlert();
       this.notifyAlertUpdate();
+
+      this.syncAlertWithBackend({
+        ...this.currentAlert,
+        id: resolvedId,
+        status: 'resolved',
+      }).catch(() => {});
     }
   }
 
@@ -212,16 +228,15 @@ class EmergencyAlertManagerClass {
   }
 
   private async syncAlertWithBackend(alert: EmergencySafetyAlert) {
+    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return;
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (auth.currentUser) {
-        const idToken = await auth.currentUser.getIdToken().catch(() => null);
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      }
+      const idToken = await auth.currentUser.getIdToken().catch(() => null);
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
       await fetch('/api/alerts/sync', {
         method: 'POST',
         headers,
-        body: JSON.stringify(alert),
+        body: JSON.stringify({ alertId: alert.id, status: alert.status }),
       });
     } catch {
       // Offline tolerance
